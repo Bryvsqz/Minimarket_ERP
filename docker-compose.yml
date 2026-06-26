@@ -1,0 +1,30 @@
+# =====================================================================
+#  ERP Galax — Postgres en Docker (entorno de desarrollo local)
+#  Levantar:   docker compose up -d
+#  Apagar:     docker compose stop      (los datos se conservan)
+#  Encender:   docker compose start
+#  Borrar todo: docker compose down -v  (¡borra también los datos!)
+# =====================================================================
+services:
+  db:
+    image: postgres:15.3        # reutiliza la imagen que ya descargaste
+    container_name: galax_erp_db
+    restart: "no"                 # NO arranca solo al prender la laptop
+    environment:
+      POSTGRES_DB: galax_erp       # nombre de la base de datos
+      POSTGRES_USER: galax         # usuario
+      POSTGRES_PASSWORD: galax123  # contraseña (solo local, no es secreto real)
+    ports:
+      - "5433:5432"               # PC:5433  ->  contenedor:5432
+                                  # uso 5433 para no chocar con un Postgres
+                                  # instalado en tu PC (que suele ocupar el 5432)
+    volumes:
+      - galax_pgdata:/var/lib/postgresql/data   # persistencia de los datos
+    healthcheck:                  # para que 'docker compose ps' diga "healthy"
+      test: ["CMD-SHELL", "pg_isready -U galax -d galax_erp"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  galax_pgdata:

@@ -1,0 +1,36 @@
+# ===== Compilados Java =====
+# Carpetas de salida del compilador (se regeneran con javac). NO se versionan.
+out/
+bin/
+*.class
+
+# ===== Temporales del FileManager =====
+# Escrituras atómicas .txt.tmp del TPS (basura transitoria).
+*.tmp
+
+# ===== Respaldos auto-generados =====
+# BackupManager crea copias con timestamp en data/backups. Son regenerables
+# en tiempo de ejecución; no forman parte del código fuente.
+data/backups/
+
+# ===== Config local de Claude Code =====
+# settings.local.json es específico de cada máquina (permisos locales).
+.claude/settings.local.json
+
+# ===== Dependencias =====
+# Los .jar de /lib SÍ se versionan (FlatLaf y, próximamente, el driver JDBC de
+# PostgreSQL) porque el proyecto no usa Maven/Gradle y se necesitan para compilar.
+!lib/*.jar
+
+# ===== IDEs =====
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# ===== Sistema operativo (Windows / OneDrive) =====
+Thumbs.db
+desktop.ini
+.DS_Store

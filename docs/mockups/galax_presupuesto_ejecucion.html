@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Galax ERP - Presupuesto vs ejecucion</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3/dist/tabler-icons.min.css">
+<style>
+    :root{
+      --color-background-primary:#FFFFFF; --color-background-secondary:#F5F6F8;
+      --color-background-tertiary:#EDEEF0; --color-background-info:#E8F1F8;
+      --color-background-danger:#FBEDED; --color-background-success:#E8F3EC;
+      --color-background-warning:#FBF1DF;
+      --color-text-primary:#1A2028; --color-text-secondary:#6C757D;
+      --color-text-tertiary:#969EA7; --color-text-info:#1B6CA8;
+      --color-text-danger:#9B2C2C; --color-text-success:#1F6B3B;
+      --color-text-warning:#9A6A1B;
+      --color-border-primary:#CED4DA; --color-border-secondary:#DEE2E6;
+      --color-border-tertiary:#E9ECEF; --color-border-info:#9CC4E4;
+      --color-border-danger:#E9B7B7; --color-border-success:#B7DCC4;
+      --color-border-warning:#E8CF9A;
+      --font-sans:'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif;
+      --font-serif:Georgia,'Times New Roman',serif; --font-mono:'Consolas','Courier New',monospace;
+      --border-radius-md:8px; --border-radius-lg:12px; --border-radius-xl:16px;
+    }
+    html,body{margin:0;padding:0;}
+    body{background:#E6E8EB;font-family:var(--font-sans);color:var(--color-text-primary);padding:28px 18px 64px;-webkit-font-smoothing:antialiased;}
+    .gx-stage{max-width:1080px;margin:0 auto;}
+    .gx-back{display:inline-flex;align-items:center;gap:6px;margin:0 auto 14px;max-width:1080px;font-size:12.5px;color:#6C757D;text-decoration:none;}
+    .gx-back:hover{color:#9B2C2C;}
+    .gx-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(18px);background:#1A2028;color:#fff;font-size:13px;padding:10px 16px;border-radius:8px;font-family:var(--font-sans);opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;z-index:9999;max-width:78%;}
+    .gx-toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+</style>
+</head>
+<body>
+<a class="gx-back" href="index.html"><i class="ti ti-arrow-left" aria-hidden="true"></i> Galeria de mockups</a>
+<div class="gx-stage">
+<style>.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}.gx-nav:hover{background:#F0F1F3}</style>
+<h2 class="sr-only">Maqueta del presupuesto contra ejecucion del ERP Galax: tabla por categoria de gasto con monto presupuestado, ejecutado, desviacion, avance y estado, alertando las categorias excedidas o por superar su presupuesto.</h2>
+<div style="background:var(--color-background-secondary); border-radius:var(--border-radius-lg); padding:14px; font-family:'Segoe UI', var(--font-sans);">
+  <div style="background:#FFFFFF; border:0.5px solid #DEE2E6; border-radius:8px; overflow:hidden; color:#1A2028;">
+    <div style="height:4px; background:#9B2C2C;"></div>
+    <div style="display:flex; align-items:center; justify-content:space-between; padding:11px 18px; border-bottom:0.5px solid #DEE2E6;">
+      <div style="font-size:19px; font-weight:500; color:#9B2C2C; letter-spacing:.5px;">GALAX <span style="color:#6C757D; font-weight:400; font-size:12px;">ERP</span></div>
+      <div style="font-size:12px; color:#6C757D;"><i class="ti ti-user-circle" style="font-size:15px; vertical-align:-2px;" aria-hidden="true"></i> Beatriz V. &middot; Gerente</div>
+    </div>
+    <div style="display:flex;">
+      <div style="width:148px; border-right:0.5px solid #DEE2E6; background:#F8F9FA; padding:8px 0; font-size:12.5px;">
+        <div class="gx-nav" onclick="sendPrompt('Volvamos al dashboard del gerente del ERP Galax.')" style="display:flex; align-items:center; gap:9px; padding:9px 14px; color:#495057; border-left:3px solid transparent; cursor:pointer;"><i class="ti ti-layout-dashboard" style="font-size:16px;" aria-hidden="true"></i> Dashboard</div>
+        <div class="gx-nav" onclick="sendPrompt('Abre el modulo de Ventas del ERP Galax.')" style="display:flex; align-items:center; gap:9px; padding:9px 14px; color:#495057; border-left:3px solid transparent; cursor:pointer;"><i class="ti ti-shopping-cart" style="font-size:16px;" aria-hidden="true"></i> Ventas / CRM</div>
+        <div class="gx-nav" onclick="sendPrompt('Abre el modulo de Inventario del ERP Galax.')" style="display:flex; align-items:center; gap:9px; padding:9px 14px; color:#495057; border-left:3px solid transparent; cursor:pointer;"><i class="ti ti-box" style="font-size:16px;" aria-hidden="true"></i> Inventario</div>
+        <div class="gx-nav" onclick="sendPrompt('Abre el modulo de Compras del ERP Galax.')" style="display:flex; align-items:center; gap:9px; padding:9px 14px; color:#495057; border-left:3px solid transparent; cursor:pointer;"><i class="ti ti-truck-delivery" style="font-size:16px;" aria-hidden="true"></i> Compras</div>
+        <div style="display:flex; align-items:center; gap:9px; padding:9px 14px; color:#9B2C2C; font-weight:500; background:#F8E6E6; border-left:3px solid #9B2C2C;"><i class="ti ti-cash" style="font-size:16px;" aria-hidden="true"></i> Finanzas</div>
+        <div class="gx-nav" onclick="sendPrompt('Abre el modulo de RR. HH. del ERP Galax.')" style="display:flex; align-items:center; gap:9px; padding:9px 14px; color:#495057; border-left:3px solid transparent; cursor:pointer;"><i class="ti ti-users" style="font-size:16px;" aria-hidden="true"></i> RR. HH.</div>
+      </div>
+      <div style="flex:1; padding:14px 18px; background:#F8F9FA; min-width:0;">
+        <div style="font-size:11px; color:#969EA7; margin-bottom:8px;"><span onclick="sendPrompt('Volvamos al dashboard del gerente del ERP Galax.')" style="color:#9B2C2C; cursor:pointer;">Dashboard</span> &rsaquo; Finanzas &rsaquo; Presupuesto</div>
+        <div style="display:flex; gap:15px; border-bottom:0.5px solid #DEE2E6; margin-bottom:13px;">
+          <div onclick="sendPrompt('Abre el dashboard del modulo Finanzas del ERP Galax.')" style="font-size:12.5px; color:#6C757D; padding-bottom:8px; cursor:pointer;">Resumen</div>
+          <div onclick="sendPrompt('Abre el estado de resultados del ERP Galax (RF-FIN-01).')" style="font-size:12.5px; color:#6C757D; padding-bottom:8px; cursor:pointer;">Estado de resultados</div>
+          <div onclick="sendPrompt('Abre los gastos operativos del ERP Galax (RF-FIN-02).')" style="font-size:12.5px; color:#6C757D; padding-bottom:8px; cursor:pointer;">Gastos</div>
+          <div onclick="sendPrompt('Abre el flujo de caja del ERP Galax (RF-FIN-03).')" style="font-size:12.5px; color:#6C757D; padding-bottom:8px; cursor:pointer;">Flujo de caja</div>
+          <div style="font-size:12.5px; color:#9B2C2C; font-weight:500; padding-bottom:8px; border-bottom:2px solid #9B2C2C;">Presupuesto</div>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; margin-bottom:12px;">
+          <div style="display:flex; align-items:center; gap:6px; background:#FFFFFF; border:0.5px solid #DEE2E6; border-radius:6px; padding:7px 10px; font-size:12px; color:#495057;"><i class="ti ti-calendar" style="font-size:13px; color:#969EA7;" aria-hidden="true"></i> junio 2026 <i class="ti ti-chevron-down" style="font-size:13px; color:#969EA7;" aria-hidden="true"></i></div>
+          <div style="flex:1;"></div>
+          <button onclick="sendPrompt('Definir el presupuesto por categoria del ERP Galax (RF-FIN-04).')" style="font-family:inherit; font-size:12px; color:#FFFFFF; background:#9B2C2C; border:none; padding:8px 13px; border-radius:6px; cursor:pointer; white-space:nowrap;"><i class="ti ti-adjustments" style="font-size:13px; vertical-align:-2px;" aria-hidden="true"></i> Definir presupuesto</button>
+        </div>
+        <div style="display:flex; align-items:flex-start; gap:8px; background:#FBEDED; border:0.5px solid #E9B7B7; border-radius:6px; padding:10px 12px; margin-bottom:12px;">
+          <i class="ti ti-alert-triangle" style="font-size:15px; color:#9B2C2C; margin-top:1px;" aria-hidden="true"></i>
+          <span style="font-size:11.5px; color:#9B2C2C;"><strong style="font-weight:500;">Personal</strong> super&oacute; su presupuesto (+7%) y <strong style="font-weight:500;">Servicios</strong> est&aacute; por superarlo (98%).</span>
+        </div>
+        <div style="background:#FFFFFF; border:0.5px solid #DEE2E6; border-radius:8px; overflow:hidden;">
+          <table style="width:100%; border-collapse:collapse; font-size:11.5px;">
+            <thead><tr style="background:#F5F6F8; color:#6C757D; text-align:left;">
+              <th style="padding:8px 12px; font-weight:500;">Categor&iacute;a</th>
+              <th style="padding:8px 8px; font-weight:500; text-align:right;">Presup.</th>
+              <th style="padding:8px 8px; font-weight:500; text-align:right;">Ejecutado</th>
+              <th style="padding:8px 8px; font-weight:500; text-align:right;">Desv.</th>
+              <th style="padding:8px 8px; font-weight:500; width:90px;">Avance</th>
+              <th style="padding:8px 12px; font-weight:500;">Estado</th>
+            </tr></thead>
+            <tbody>
+              <tr style="border-top:0.5px solid #E9ECEF;"><td style="padding:9px 12px;">Personal</td><td style="padding:9px 8px; text-align:right;">6,000</td><td style="padding:9px 8px; text-align:right;">6,400</td><td style="padding:9px 8px; text-align:right; color:#9B2C2C;">+400</td><td style="padding:9px 8px;"><div style="height:6px; background:#F1F2F4; border-radius:3px;"><div style="height:6px; width:100%; background:#9B2C2C; border-radius:3px;"></div></div></td><td style="padding:9px 12px;"><span style="font-size:10.5px; background:#FBEDED; color:#9B2C2C; padding:2px 8px; border-radius:6px;">Excedido</span></td></tr>
+              <tr style="border-top:0.5px solid #E9ECEF;"><td style="padding:9px 12px;">Servicios</td><td style="padding:9px 8px; text-align:right;">1,000</td><td style="padding:9px 8px; text-align:right;">980</td><td style="padding:9px 8px; text-align:right; color:#6C757D;">&minus;20</td><td style="padding:9px 8px;"><div style="height:6px; background:#F1F2F4; border-radius:3px;"><div style="height:6px; width:98%; background:#9B2C2C; border-radius:3px;"></div></div></td><td style="padding:9px 12px;"><span style="font-size:10.5px; background:#FBF1DF; color:#9A6A1B; padding:2px 8px; border-radius:6px;">Por superar</span></td></tr>
+              <tr style="border-top:0.5px solid #E9ECEF;"><td style="padding:9px 12px;">Alquiler</td><td style="padding:9px 8px; text-align:right;">2,500</td><td style="padding:9px 8px; text-align:right;">2,500</td><td style="padding:9px 8px; text-align:right; color:#6C757D;">0</td><td style="padding:9px 8px;"><div style="height:6px; background:#F1F2F4; border-radius:3px;"><div style="height:6px; width:100%; background:#9B2C2C; border-radius:3px;"></div></div></td><td style="padding:9px 12px;"><span style="font-size:10.5px; background:#F1F2F4; color:#6C757D; padding:2px 8px; border-radius:6px;">En meta</span></td></tr>
+              <tr style="border-top:0.5px solid #E9ECEF;"><td style="padding:9px 12px;">Otros</td><td style="padding:9px 8px; text-align:right;">800</td><td style="padding:9px 8px; text-align:right;">540</td><td style="padding:9px 8px; text-align:right; color:#6C757D;">&minus;260</td><td style="padding:9px 8px;"><div style="height:6px; background:#F1F2F4; border-radius:3px;"><div style="height:6px; width:68%; background:#9B2C2C; border-radius:3px;"></div></div></td><td style="padding:9px 12px;"><span style="font-size:10.5px; background:#F1F2F4; color:#6C757D; padding:2px 8px; border-radius:6px;">En meta</span></td></tr>
+            </tbody>
+            <tfoot><tr style="border-top:0.5px solid #DEE2E6; background:#F8F9FA;"><td style="padding:9px 12px; font-weight:500;">Total</td><td style="padding:9px 8px; text-align:right; font-weight:500;">10,300</td><td style="padding:9px 8px; text-align:right; font-weight:500;">10,420</td><td style="padding:9px 8px; text-align:right; font-weight:500; color:#9B2C2C;">+120</td><td style="padding:9px 8px; color:#6C757D; font-size:11px;">101%</td><td style="padding:9px 12px;"></td></tr></tfoot>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+<div id="gxToast" class="gx-toast" role="status" aria-live="polite"></div>
+<script>
+function sendPrompt(t){try{var e=document.getElementById('gxToast');e.textContent='Navegacion simulada -> '+t;e.classList.add('show');clearTimeout(window.__gxT);window.__gxT=setTimeout(function(){e.classList.remove('show');},2600);console.log('[sendPrompt]',t);}catch(x){}}
+function openLink(u){try{window.open(u,'_blank');}catch(x){}}
+</script>
+</body>
+</html>

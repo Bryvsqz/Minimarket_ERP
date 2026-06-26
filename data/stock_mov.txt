@@ -1,0 +1,41 @@
+# ================================================================
+# MINIMARKET GALAX - Movimientos de Stock (Auditoría)
+# ----------------------------------------------------------------
+# Propósito : Bitácora inmutable de cada cambio de inventario.
+#             Incluye ventas, devoluciones e ingresos de mercadería.
+# Campos    : ID | ID_Producto | NombreProducto | Tipo | StockAnterior
+#             | StockNuevo | PrecioCompraUnit | ID_Usuario | NombreUsuario
+#             | Referencia | FechaHora (yyyy-MM-dd HH:mm:ss)
+# Tipos     : VENTA, DEVOLUCION, INGRESO, AJUSTE_MANUAL
+# Ejemplo   : 1|5|Coca Cola 500ml|VENTA|20|18|0.0|2|cajero01|Ticket T-0001|2024-06-15 10:30:00
+# ================================================================
+#
+1|9|Chisitos UPAO|INGRESO|0|100|0.8|1|admin|2026-05-19 12:20:36|Alta de producto
+2|5|Galletas Oreo|AJUSTE_MANUAL|30|0|0.0|1|admin|2026-05-19 16:20:24|Edición manual
+3|5|Galletas Oreo|AJUSTE_MANUAL|0|34|0.0|1|admin|2026-05-19 16:36:27|Edición manual
+4|10|a|INGRESO|0|1|1.0|1|admin|2026-05-19 16:40:36|Alta de producto
+5|10|a|AJUSTE_MANUAL|1|0|0.0|1|admin|2026-05-19 16:40:49|Baja del producto
+6|10|Inka Chips 120g|INGRESO|0|10|5.0|1|admin|2026-05-19 16:43:10|Alta de producto
+7|10|Inka Chips 120g|AJUSTE_MANUAL|10|12|0.0|1|admin|2026-05-19 16:45:21|Edición manual
+8|11|Cerveza Corona|INGRESO|0|36|5.5|1|admin|2026-05-19 16:48:04|Alta de producto
+9|1|Inca Kola 500ml|DEVOLUCION|44|44|0.0|1|admin|2026-05-20 00:47:35|Reembolso ticket GLX-000001 (producto defectuoso retenido)
+10|5|Galletas Oreo|VENTA|33|32|0.0|1|admin|2026-05-20 00:49:49|Cambio por devolución ticket GLX-000002
+11|5|Galletas Oreo|VENTA|32|31|0.0|2|cajero01|2026-05-20 01:47:16|Ticket GLX-000017
+12|5|Galletas Oreo|VENTA|31|30|0.0|1|admin|2026-05-20 01:49:55|Cambio por devolución ticket GLX-000017
+13|1|Inca Kola 500ml|DEVOLUCION|43|43|0.0|1|admin|2026-05-20 01:50:51|Reembolso ticket GLX-000016 (producto defectuoso retenido)
+14|3|Agua San Luis 625ml|VENTA|19|17|0.0|2|cajero01|2026-05-20 11:09:41|Ticket GLX-000018
+15|4|Papas Lays 43g|VENTA|39|38|0.0|2|cajero01|2026-05-20 11:10:06|Ticket GLX-000019
+16|5|Galletas Oreo|VENTA|30|29|0.0|2|cajero01|2026-05-20 18:09:17|Ticket GLX-000020
+17|3|Agua San Luis 625ml|VENTA|17|8|0.0|2|cajero01|2026-05-20 21:01:39|Ticket GLX-000021
+18|3|Agua San Luis 625ml|VENTA|8|0|0.0|1|admin|2026-05-20 21:03:40|Cambio por devolución ticket GLX-000021
+19|8|Atún en aceite 170g|DEVOLUCION|14|14|0.0|1|admin|2026-05-20 21:15:55|Reembolso ticket GLX-000014 (producto defectuoso retenido)
+20|6|Arroz Superior 1kg|DEVOLUCION|47|47|0.0|1|admin|2026-05-20 21:15:55|Reembolso ticket GLX-000014 (producto defectuoso retenido)
+21|5|Galletas Oreo|VENTA|29|13|0.0|5|Denisse|2026-05-20 21:19:00|Ticket GLX-000022
+22|1|Inca Kola 500ml|VENTA|43|39|0.0|2|cajero01|2026-05-20 23:36:17|Ticket GLX-000023
+23|12|Cifrut|INGRESO|0|20|0.8|1|admin|2026-05-21 17:44:48|Alta de producto
+24|12|Cifrut|AJUSTE_MANUAL|20|0|0.0|1|admin|2026-05-21 17:45:42|Baja del producto
+25|2|Coca-Cola 500ml|VENTA|34|32|0.0|2|cajero01|2026-05-21 18:36:50|Ticket GLX-000024
+26|9|Chisitos UPAO|AJUSTE_MANUAL|90|20|0.0|3|Elias|2026-05-21 18:37:51|Edición manual
+27|2|Coca-Cola 500ml|DEVOLUCION|32|32|0.0|3|Elias|2026-05-21 18:43:01|Reembolso ticket GLX-000024 (producto defectuoso retenido)
+28|10|Inka Chips 120g|VENTA|6|5|0.0|2|cajero01|2026-05-29 22:15:03|Ticket GLX-000025
+29|10|Inka Chips 120g|DEVOLUCION|5|5|0.0|1|admin|2026-05-29 22:18:16|Reembolso ticket GLX-000025 (producto defectuoso retenido)

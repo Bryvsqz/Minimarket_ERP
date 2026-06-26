@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Galax ERP - POS bloqueo FEFO (lote vencido)</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3/dist/tabler-icons.min.css">
+<style>
+    :root{
+      --color-background-primary:#FFFFFF; --color-background-secondary:#F5F6F8;
+      --color-background-tertiary:#EDEEF0; --color-background-info:#E8F1F8;
+      --color-background-danger:#FBEDED; --color-background-success:#E8F3EC;
+      --color-background-warning:#FBF1DF;
+      --color-text-primary:#1A2028; --color-text-secondary:#6C757D;
+      --color-text-tertiary:#969EA7; --color-text-info:#1B6CA8;
+      --color-text-danger:#9B2C2C; --color-text-success:#1F6B3B;
+      --color-text-warning:#9A6A1B;
+      --color-border-primary:#CED4DA; --color-border-secondary:#DEE2E6;
+      --color-border-tertiary:#E9ECEF; --color-border-info:#9CC4E4;
+      --color-border-danger:#E9B7B7; --color-border-success:#B7DCC4;
+      --color-border-warning:#E8CF9A;
+      --font-sans:'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif;
+      --font-serif:Georgia,'Times New Roman',serif; --font-mono:'Consolas','Courier New',monospace;
+      --border-radius-md:8px; --border-radius-lg:12px; --border-radius-xl:16px;
+    }
+    html,body{margin:0;padding:0;}
+    body{background:#E6E8EB;font-family:var(--font-sans);color:var(--color-text-primary);padding:28px 18px 64px;-webkit-font-smoothing:antialiased;}
+    .gx-stage{max-width:1080px;margin:0 auto;}
+    .gx-back{display:inline-flex;align-items:center;gap:6px;margin:0 auto 14px;max-width:1080px;font-size:12.5px;color:#6C757D;text-decoration:none;}
+    .gx-back:hover{color:#9B2C2C;}
+    .gx-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(18px);background:#1A2028;color:#fff;font-size:13px;padding:10px 16px;border-radius:8px;font-family:var(--font-sans);opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;z-index:9999;max-width:78%;}
+    .gx-toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+</style>
+</head>
+<body>
+<a class="gx-back" href="index.html"><i class="ti ti-arrow-left" aria-hidden="true"></i> Galeria de mockups</a>
+<div class="gx-stage">
+<style>.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}</style>
+<h2 class="sr-only">Maqueta del aviso de bloqueo FEFO en el POS Galax: al intentar vender un producto cuyas unidades pertenecen a un lote vencido, el sistema impide la venta, muestra el lote y su fecha de vencimiento, e indica al cajero avisar al encargado de inventario.</h2>
+<div style="min-height:390px; background:rgba(26,32,40,0.45); border-radius:var(--border-radius-lg); display:flex; align-items:center; justify-content:center; padding:16px; font-family:'Segoe UI', var(--font-sans);">
+  <div style="width:430px; max-width:100%; background:#FFFFFF; border-radius:8px; overflow:hidden; color:#1A2028;">
+    <div style="height:4px; background:#9B2C2C;"></div>
+    <div style="display:flex; align-items:center; justify-content:space-between; padding:13px 18px; border-bottom:0.5px solid #DEE2E6;">
+      <div style="display:flex; align-items:center; gap:9px;">
+        <i class="ti ti-alert-triangle" style="font-size:18px; color:#9B2C2C;" aria-hidden="true"></i>
+        <span style="font-size:15px; font-weight:500;">Venta bloqueada &middot; lote vencido</span>
+      </div>
+      <i class="ti ti-x" style="font-size:17px; color:#969EA7; cursor:pointer;" aria-label="Cerrar"></i>
+    </div>
+    <div style="padding:16px 18px;">
+      <div style="font-size:12.5px; margin-bottom:12px;">Producto escaneado: <strong style="font-weight:500;">Yogurt Gloria 1 L</strong></div>
+      <div style="background:#FBEDED; border:0.5px solid #E9B7B7; border-radius:6px; padding:11px 13px; margin-bottom:12px;">
+        <div style="display:flex; align-items:flex-start; gap:8px;">
+          <i class="ti ti-calendar-x" style="font-size:15px; color:#9B2C2C; margin-top:1px;" aria-hidden="true"></i>
+          <div>
+            <div style="font-size:12px; color:#9B2C2C; font-weight:500; margin-bottom:2px;">Lote L-2026-0420 &middot; venci&oacute; el 20/06/2026 (hace 5 d&iacute;as)</div>
+            <div style="font-size:11.5px; color:#9B2C2C;">Por la regla FEFO y seguridad alimentaria, no se puede vender un lote vencido.</div>
+          </div>
+        </div>
+      </div>
+      <div style="display:flex; justify-content:space-between; gap:12px; background:#F8F9FA; border:0.5px solid #E9ECEF; border-radius:6px; padding:10px 12px; margin-bottom:12px;">
+        <div>
+          <div style="font-size:10.5px; color:#6C757D; margin-bottom:2px;">Stock total</div>
+          <div style="font-size:12.5px;">8 u</div>
+        </div>
+        <div style="text-align:center;">
+          <div style="font-size:10.5px; color:#6C757D; margin-bottom:2px;">En lotes vencidos</div>
+          <div style="font-size:12.5px; color:#9B2C2C;">8 u</div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-size:10.5px; color:#6C757D; margin-bottom:2px;">Vendible (FEFO)</div>
+          <div style="font-size:12.5px; font-weight:500;">0 u</div>
+        </div>
+      </div>
+      <div style="font-size:11.5px; color:#6C757D;"><i class="ti ti-info-circle" style="font-size:13px; vertical-align:-2px;" aria-hidden="true"></i> Avisa al encargado de inventario para dar de baja el lote (Inventario &rsaquo; Bajas).</div>
+    </div>
+    <div style="display:flex; justify-content:flex-end; gap:9px; padding:12px 18px; border-top:0.5px solid #DEE2E6; background:#F8F9FA;">
+      <button style="font-family:inherit; font-size:12px; color:#FFFFFF; background:#9B2C2C; border:none; padding:8px 18px; border-radius:6px; cursor:pointer;">Entendido</button>
+    </div>
+  </div>
+</div>
+</div>
+<div id="gxToast" class="gx-toast" role="status" aria-live="polite"></div>
+<script>
+function sendPrompt(t){try{var e=document.getElementById('gxToast');e.textContent='Navegacion simulada -> '+t;e.classList.add('show');clearTimeout(window.__gxT);window.__gxT=setTimeout(function(){e.classList.remove('show');},2600);console.log('[sendPrompt]',t);}catch(x){}}
+function openLink(u){try{window.open(u,'_blank');}catch(x){}}
+</script>
+</body>
+</html>

@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Galax ERP - POS canje de puntos (F7)</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3/dist/tabler-icons.min.css">
+<style>
+    :root{
+      --color-background-primary:#FFFFFF; --color-background-secondary:#F5F6F8;
+      --color-background-tertiary:#EDEEF0; --color-background-info:#E8F1F8;
+      --color-background-danger:#FBEDED; --color-background-success:#E8F3EC;
+      --color-background-warning:#FBF1DF;
+      --color-text-primary:#1A2028; --color-text-secondary:#6C757D;
+      --color-text-tertiary:#969EA7; --color-text-info:#1B6CA8;
+      --color-text-danger:#9B2C2C; --color-text-success:#1F6B3B;
+      --color-text-warning:#9A6A1B;
+      --color-border-primary:#CED4DA; --color-border-secondary:#DEE2E6;
+      --color-border-tertiary:#E9ECEF; --color-border-info:#9CC4E4;
+      --color-border-danger:#E9B7B7; --color-border-success:#B7DCC4;
+      --color-border-warning:#E8CF9A;
+      --font-sans:'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif;
+      --font-serif:Georgia,'Times New Roman',serif; --font-mono:'Consolas','Courier New',monospace;
+      --border-radius-md:8px; --border-radius-lg:12px; --border-radius-xl:16px;
+    }
+    html,body{margin:0;padding:0;}
+    body{background:#E6E8EB;font-family:var(--font-sans);color:var(--color-text-primary);padding:28px 18px 64px;-webkit-font-smoothing:antialiased;}
+    .gx-stage{max-width:1080px;margin:0 auto;}
+    .gx-back{display:inline-flex;align-items:center;gap:6px;margin:0 auto 14px;max-width:1080px;font-size:12.5px;color:#6C757D;text-decoration:none;}
+    .gx-back:hover{color:#9B2C2C;}
+    .gx-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(18px);background:#1A2028;color:#fff;font-size:13px;padding:10px 16px;border-radius:8px;font-family:var(--font-sans);opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;z-index:9999;max-width:78%;}
+    .gx-toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+</style>
+</head>
+<body>
+<a class="gx-back" href="index.html"><i class="ti ti-arrow-left" aria-hidden="true"></i> Galeria de mockups</a>
+<div class="gx-stage">
+<style>.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}</style>
+<h2 class="sr-only">Maqueta del dialogo de canje de puntos del POS Galax: muestra el saldo de puntos del cliente, el campo para elegir cuantos canjear con su equivalencia en soles, la validacion del maximo y el efecto del descuento sobre el total del ticket.</h2>
+<div style="min-height:430px; background:rgba(26,32,40,0.45); border-radius:var(--border-radius-lg); display:flex; align-items:center; justify-content:center; padding:16px; font-family:'Segoe UI', var(--font-sans);">
+  <div style="width:440px; max-width:100%; background:#FFFFFF; border-radius:8px; overflow:hidden; color:#1A2028;">
+    <div style="height:4px; background:#9B2C2C;"></div>
+    <div style="display:flex; align-items:center; justify-content:space-between; padding:13px 18px; border-bottom:0.5px solid #DEE2E6;">
+      <div style="display:flex; align-items:center; gap:9px;">
+        <div style="width:32px; height:32px; border-radius:50%; background:#F8E6E6; color:#9B2C2C; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:500;">MQ</div>
+        <div style="line-height:1.2;">
+          <div style="font-size:15px; font-weight:500;">Canjear puntos</div>
+          <div style="font-size:11px; color:#6C757D;">Mar&iacute;a Quispe &middot; DNI 45128837</div>
+        </div>
+      </div>
+      <i class="ti ti-x" style="font-size:17px; color:#969EA7; cursor:pointer;" aria-label="Cerrar"></i>
+    </div>
+    <div style="padding:16px 18px;">
+      <div style="display:flex; align-items:center; justify-content:space-between; background:#FBF1DF; border:0.5px solid #E8CF9A; border-radius:6px; padding:10px 12px; margin-bottom:14px;">
+        <span style="font-size:12px; color:#854F0B;"><i class="ti ti-coin" style="font-size:15px; vertical-align:-2px;" aria-hidden="true"></i> Saldo disponible</span>
+        <span style="font-size:13px; font-weight:500; color:#854F0B;">1,240 pts &middot; vale S/ 12.40</span>
+      </div>
+      <div style="font-size:11.5px; color:#495057; margin-bottom:4px;">Puntos a canjear <span style="color:#9B2C2C;">*</span></div>
+      <div style="display:flex; gap:8px; align-items:center; margin-bottom:5px;">
+        <div style="flex:1; display:flex; align-items:center; justify-content:space-between; border:0.5px solid #DEE2E6; border-radius:6px; padding:9px 11px;">
+          <span style="font-size:13px;">1,000</span>
+          <span style="font-size:11px; color:#6C757D;">pts</span>
+        </div>
+        <i class="ti ti-equal" style="font-size:14px; color:#969EA7;" aria-hidden="true"></i>
+        <div style="width:120px; display:flex; align-items:center; justify-content:flex-end; background:#F8F9FA; border:0.5px solid #E9ECEF; border-radius:6px; padding:9px 11px;">
+          <span style="font-size:13px; font-weight:500; color:#1F6B3B;">&minus; S/ 10.00</span>
+        </div>
+      </div>
+      <div style="font-size:11px; color:#6C757D; margin-bottom:14px;"><i class="ti ti-info-circle" style="font-size:12px; vertical-align:-2px;" aria-hidden="true"></i> M&aacute;ximo 1,240 pts (tu saldo) y el descuento no puede superar el total del ticket.</div>
+      <div style="background:#F8F9FA; border:0.5px solid #E9ECEF; border-radius:6px; padding:11px 13px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:7px;">
+          <span style="font-size:11.5px; color:#6C757D;">Total del ticket</span>
+          <span style="font-size:12.5px;">S/ 45.00 <i class="ti ti-arrow-right" style="font-size:12px; color:#969EA7;" aria-hidden="true"></i> <strong style="font-weight:500; color:#9B2C2C;">S/ 35.00</strong></span>
+        </div>
+        <div style="display:flex; align-items:center; justify-content:space-between;">
+          <span style="font-size:11.5px; color:#6C757D;">Saldo de puntos</span>
+          <span style="font-size:12.5px;">1,240 <i class="ti ti-arrow-right" style="font-size:12px; color:#969EA7;" aria-hidden="true"></i> <strong style="font-weight:500;">240 pts</strong></span>
+        </div>
+      </div>
+    </div>
+    <div style="display:flex; justify-content:flex-end; gap:9px; padding:12px 18px; border-top:0.5px solid #DEE2E6; background:#F8F9FA;">
+      <button style="font-family:inherit; font-size:12px; color:#1A2028; background:#FFFFFF; border:0.5px solid #DEE2E6; padding:8px 16px; border-radius:6px; cursor:pointer;">Cancelar</button>
+      <button style="font-family:inherit; font-size:12px; color:#FFFFFF; background:#9B2C2C; border:none; padding:8px 18px; border-radius:6px; cursor:pointer;">Aplicar canje &middot; &minus; S/ 10.00</button>
+    </div>
+  </div>
+</div>
+</div>
+<div id="gxToast" class="gx-toast" role="status" aria-live="polite"></div>
+<script>
+function sendPrompt(t){try{var e=document.getElementById('gxToast');e.textContent='Navegacion simulada -> '+t;e.classList.add('show');clearTimeout(window.__gxT);window.__gxT=setTimeout(function(){e.classList.remove('show');},2600);console.log('[sendPrompt]',t);}catch(x){}}
+function openLink(u){try{window.open(u,'_blank');}catch(x){}}
+</script>
+</body>
+</html>
