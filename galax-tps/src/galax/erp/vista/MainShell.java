@@ -189,7 +189,7 @@ public class MainShell extends JFrame {
                 Componentes.kpiCard("Bajo stock", "—", "Bajo el mínimo", Tono.ADVERTENCIA),
                 Componentes.kpiCard("Por vencer ≤ 30d", "—", "Lotes próximos", Tono.ADVERTENCIA)),
             "Entradas vs. Salidas",
-            new String[]{"Catálogo", "Lotes y vencimientos", "Bajas"}, null), "inventario");
+            new String[]{"Catálogo", "Lotes y vencimientos", "Bajas"}, accionesInventario()), "inventario");
 
         contenido.add(new DashboardModuloPanel("Compras / Aprovisionamiento",
             "Proveedores, órdenes de compra, recepción y cuentas por pagar",
@@ -239,6 +239,31 @@ public class MainShell extends JFrame {
             JButton btnCierre = GalaxTheme.botonPrimario("Cierre de caja");
             btnCierre.addActionListener(e -> new CierreCajaView(token).setVisible(true));
             wrap.add(btnCierre);
+        }
+        return wrap;
+    }
+
+    /** Acciones rápidas del módulo Inventario (M2 operativo). */
+    private JComponent accionesInventario() {
+        JPanel wrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        wrap.setOpaque(false);
+
+        JButton btnCatalogo = GalaxTheme.botonSecundario("Catálogo");
+        btnCatalogo.addActionListener(e -> new InventarioCatalogoView(token).setVisible(true));
+        wrap.add(btnCatalogo);
+
+        JButton btnLotes = GalaxTheme.botonSecundario("Lotes FEFO");
+        btnLotes.addActionListener(e -> new LotesFEFOView(token).setVisible(true));
+        wrap.add(btnLotes);
+
+        if (usuario.esAdministrador() || usuario.esGerente()) {
+            JButton btnIngreso = GalaxTheme.botonSecundario("Ingreso");
+            btnIngreso.addActionListener(e -> new IngresoMercaderiaView(token).setVisible(true));
+            wrap.add(btnIngreso);
+
+            JButton btnBajas = GalaxTheme.botonPrimario("Bajas");
+            btnBajas.addActionListener(e -> new BajasInventarioView(token).setVisible(true));
+            wrap.add(btnBajas);
         }
         return wrap;
     }

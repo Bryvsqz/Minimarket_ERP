@@ -96,6 +96,32 @@ public class ProductoDAO extends BaseDAO {
     }
 
     // ── Escrituras ──────────────────────────────────────────────────────────
+
+    /** Crea un producto nuevo desde la app (la BD asigna id_producto con SERIAL). */
+    public int crearConIdGenerado(Connection conn, Producto p) throws SQLException {
+        String sql =
+            "INSERT INTO producto (codigo_barras, nombre, id_categoria, precio_venta, " +
+            "costo_promedio, stock, stock_minimo, es_perecible, estado) " +
+            "VALUES (?,?,?,?,?,?,?,?,?) RETURNING id_producto";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, p.getCodigoBarras());
+            ps.setString(2, p.getNombre());
+            ps.setInt(3, p.getIdCategoria());
+            setDecimal(ps, 4, p.getPrecioVenta());
+            setDecimal(ps, 5, p.getCostoPromedio());
+            ps.setInt(6, p.getStock());
+            ps.setInt(7, p.getStockMinimo());
+            ps.setBoolean(8, p.isEsPerecible());
+            ps.setString(9, p.getEstado());
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                int id = rs.getInt(1);
+                p.setId(id);
+                return id;
+            }
+        }
+    }
+
     /** Descuenta stock. Lanza SQLException si la actualización no afecta ninguna fila. */
     public void descontarStock(Connection conn, int idProducto, int cantidad) throws SQLException {
         String sql = "UPDATE producto SET stock = stock - ? WHERE id_producto = ? AND stock >= ?";
