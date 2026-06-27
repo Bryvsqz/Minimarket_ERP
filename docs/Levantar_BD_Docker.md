@@ -33,7 +33,7 @@ Docker Desktop → Settings → General → desmarcar
 ## Migración de datos TPS → BD (Fase A)
 
 El proyecto **no usa Maven/Gradle**: el driver JDBC de PostgreSQL se añade a mano.
-Ya está descargado en `galax-tps/lib/postgresql-42.7.4.jar` (junto a FlatLaf).
+Ya está descargado en `galax-tps/lib/postgresql-42.7.11.jar` (junto a FlatLaf).
 
 ### Requisitos previos
 1. La BD levantada y *healthy* (`docker compose up -d`).
