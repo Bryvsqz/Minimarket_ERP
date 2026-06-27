@@ -3,20 +3,25 @@ package galax.erp.persistencia.dao;
 import galax.erp.dominio.Producto;
 import galax.erp.persistencia.BaseDAO;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.SQLException;
+import java.math.BigDecimal;
+import java.sql.*;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * ProductoDAO — acceso a la tabla 'producto'. Inserción con id explícito (migración).
+ * ProductoDAO — acceso CRUD a la tabla 'producto'.
+ * El método insertar(conn, p) con id explícito se reserva para la migración.
+ * Las operaciones del ERP usan los métodos de lectura y actualizarStock.
  */
 public class ProductoDAO extends BaseDAO {
 
+    private static final String COLS =
+        "id_producto, codigo_barras, nombre, id_categoria, precio_venta, " +
+        "costo_promedio, stock, stock_minimo, es_perecible, estado";
+
+    // ── Migración (id explícito) ────────────────────────────────────────────
     public void insertar(Connection conn, Producto p) throws SQLException {
-        String sql = "INSERT INTO producto "
-                   + "(id_producto, codigo_barras, nombre, id_categoria, precio_venta, "
-                   + " costo_promedio, stock, stock_minimo, es_perecible, estado) "
-                   + "VALUES (?,?,?,?,?,?,?,?,?,?)";
+        String sql = "INSERT INTO producto (" + COLS + ") VALUES (?,?,?,?,?,?,?,?,?,?)";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, p.getId());
             ps.setString(2, p.getCodigoBarras());
@@ -30,5 +35,124 @@ public class ProductoDAO extends BaseDAO {
             ps.setString(10, p.getEstado());
             ps.executeUpdate();
         }
+    }
+
+    // ── Lecturas ────────────────────────────────────────────────────────────
+    public Producto buscarPorId(Connection conn, int id) throws SQLException {
+        String sql = "SELECT " + COLS + " FROM producto WHERE id_producto = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? mapear(rs) : null;
+            }
+        }
+    }
+
+    public Producto buscarPorCodigoBarras(Connection conn, String codigo) throws SQLException {
+        String sql = "SELECT " + COLS + " FROM producto WHERE codigo_barras = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, codigo);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? mapear(rs) : null;
+            }
+        }
+    }
+
+    /** Búsqueda por nombre (ILIKE para insensibilidad a mayúsculas). */
+    public List<Producto> buscarPorNombre(Connection conn, String texto) throws SQLException {
+        String sql = "SELECT " + COLS + " FROM producto WHERE nombre ILIKE ? ORDER BY nombre";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, "%" + texto.trim() + "%");
+            try (ResultSet rs = ps.executeQuery()) {
+                List<Producto> lista = new ArrayList<>();
+                while (rs.next()) lista.add(mapear(rs));
+                return lista;
+            }
+        }
+    }
+
+    /** Todos los productos activos, ordenados por nombre. */
+    public List<Producto> listarActivos(Connection conn) throws SQLException {
+        String sql = "SELECT " + COLS + " FROM producto WHERE estado = 'ACTIVO' ORDER BY nombre";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            try (ResultSet rs = ps.executeQuery()) {
+                List<Producto> lista = new ArrayList<>();
+                while (rs.next()) lista.add(mapear(rs));
+                return lista;
+            }
+        }
+    }
+
+    /** Lista completa (activos e inactivos), para gestión de catálogo. */
+    public List<Producto> listarTodos(Connection conn) throws SQLException {
+        String sql = "SELECT " + COLS + " FROM producto ORDER BY nombre";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            try (ResultSet rs = ps.executeQuery()) {
+                List<Producto> lista = new ArrayList<>();
+                while (rs.next()) lista.add(mapear(rs));
+                return lista;
+            }
+        }
+    }
+
+    // ── Escrituras ──────────────────────────────────────────────────────────
+    /** Descuenta stock. Lanza SQLException si la actualización no afecta ninguna fila. */
+    public void descontarStock(Connection conn, int idProducto, int cantidad) throws SQLException {
+        String sql = "UPDATE producto SET stock = stock - ? WHERE id_producto = ? AND stock >= ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, cantidad);
+            ps.setInt(2, idProducto);
+            ps.setInt(3, cantidad);
+            int filas = ps.executeUpdate();
+            if (filas == 0) throw new SQLException(
+                "Stock insuficiente o producto no encontrado para id=" + idProducto);
+        }
+    }
+
+    /** Incrementa stock (devolución CAMBIO, recepción de compra). */
+    public void incrementarStock(Connection conn, int idProducto, int cantidad) throws SQLException {
+        String sql = "UPDATE producto SET stock = stock + ? WHERE id_producto = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, cantidad);
+            ps.setInt(2, idProducto);
+            ps.executeUpdate();
+        }
+    }
+
+    /** Actualización completa de un producto (catálogo). */
+    public void actualizar(Connection conn, Producto p) throws SQLException {
+        String sql = "UPDATE producto SET codigo_barras=?, nombre=?, id_categoria=?, " +
+                     "precio_venta=?, costo_promedio=?, stock=?, stock_minimo=?, " +
+                     "es_perecible=?, estado=? WHERE id_producto=?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, p.getCodigoBarras());
+            ps.setString(2, p.getNombre());
+            ps.setInt(3, p.getIdCategoria());
+            setDecimal(ps, 4, p.getPrecioVenta());
+            setDecimal(ps, 5, p.getCostoPromedio());
+            ps.setInt(6, p.getStock());
+            ps.setInt(7, p.getStockMinimo());
+            ps.setBoolean(8, p.isEsPerecible());
+            ps.setString(9, p.getEstado());
+            ps.setInt(10, p.getId());
+            ps.executeUpdate();
+        }
+    }
+
+    // ── Mapeo ───────────────────────────────────────────────────────────────
+    private Producto mapear(ResultSet rs) throws SQLException {
+        Producto p = new Producto();
+        p.setId(rs.getInt("id_producto"));
+        p.setCodigoBarras(rs.getString("codigo_barras"));
+        p.setNombre(rs.getString("nombre"));
+        p.setIdCategoria(rs.getInt("id_categoria"));
+        p.setPrecioVenta(rs.getBigDecimal("precio_venta"));
+        BigDecimal costo = rs.getBigDecimal("costo_promedio");
+        p.setCostoPromedio(costo != null ? costo : BigDecimal.ZERO);
+        p.setStock(rs.getInt("stock"));
+        p.setStockMinimo(rs.getInt("stock_minimo"));
+        p.setEsPerecible(rs.getBoolean("es_perecible"));
+        p.setEstado(rs.getString("estado"));
+        return p;
     }
 }

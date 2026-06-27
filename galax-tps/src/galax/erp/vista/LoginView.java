@@ -3,7 +3,6 @@ package galax.erp.vista;
 import galax.erp.controlador.AuthController;
 import galax.erp.dominio.Usuario;
 import galax.util.GalaxTheme;
-import galax.view.cajero.POSView;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -13,12 +12,9 @@ import java.awt.event.KeyEvent;
 /**
  * LoginView (ERP) — pantalla de inicio de sesión del sistema unificado.
  *
- * Es la evolución de la LoginView del TPS: el diseño se conserva (card centrada,
- * marca GALAX, anillo de foco burgundy) pero ahora autentica contra la BD vía el
- * {@link AuthController} del ERP y rutea según los 3 roles:
- *   - ADMINISTRADOR / GERENTE → abren la {@link MainShell} (shell unificada RBAC).
- *   - CAJERO                  → PUENTE al POSView del TPS (sobre archivos) hasta que
- *                               M1 reconecte el módulo de Ventas. Ver {@link #abrirPosCajeroPuente}.
+ * Autentica contra la BD vía {@link AuthController} y rutea según rol:
+ *   - ADMINISTRADOR / GERENTE → {@link MainShell} (shell unificada RBAC).
+ *   - CAJERO                  → {@link POSView} ERP (reconectado a BD, M1 activo).
  */
 public class LoginView extends JFrame {
 
@@ -224,17 +220,11 @@ public class LoginView extends JFrame {
             + "</html>");
     }
 
-    /**
-     * Rutea al usuario según su rol. Admin y Gerente comparten la shell unificada
-     * (el contenido y los permisos difieren dentro de ella). El cajero, cuyo módulo
-     * (POS) aún vive sobre archivos, se abre por puente hasta M1.
-     */
     private void abrirVistaSegunRol(Usuario u, String token) {
         try {
             if (u.esCajero()) {
-                abrirPosCajeroPuente(u);
+                new POSView(token).setVisible(true);
             } else {
-                // ADMINISTRADOR o GERENTE
                 new MainShell(token, u).setVisible(true);
             }
             dispose();
@@ -247,26 +237,5 @@ public class LoginView extends JFrame {
                 "Error al iniciar la sesión", JOptionPane.ERROR_MESSAGE);
             botonIngresar.setEnabled(true);
         }
-    }
-
-    /**
-     * PUENTE del cajero (transición Camino A): el POSView del TPS sigue operando
-     * sobre archivos y depende de su propio TokenManager (tipado al Usuario del TPS).
-     * Construimos un usuario del TPS a partir del registro autenticado en la BD,
-     * generamos un token del TPS y abrimos el POSView sin modificarlo. Cuando M1
-     * reconecte Ventas, este puente desaparece.
-     */
-    private void abrirPosCajeroPuente(Usuario u) {
-        galax.model.entities.Usuario uTps = new galax.model.entities.Usuario(
-            u.getId(),
-            u.getUsuario(),
-            u.getPasswordHash(),
-            galax.model.entities.Usuario.ROL_CAJERO,
-            u.getEstado(),
-            u.getFechaCreacion(),
-            u.getIdAdminCreador() == null ? 0 : u.getIdAdminCreador()
-        );
-        String tokenTps = galax.util.TokenManager.generarToken(uTps);
-        new POSView(tokenTps).setVisible(true);
     }
 }
