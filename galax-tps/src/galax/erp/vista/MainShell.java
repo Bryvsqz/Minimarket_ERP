@@ -199,7 +199,7 @@ public class MainShell extends JFrame {
                 Componentes.kpiCard("Proveedores activos", "—", "En el maestro", Tono.NEUTRO),
                 Componentes.kpiCard("Cuentas por pagar", "—", "Saldo pendiente", Tono.NEUTRO)),
             "Compras del período",
-            new String[]{"Proveedores", "Órdenes de compra", "Recepción"}, null), "compras");
+            new String[]{"Proveedores", "Órdenes de compra", "Recepción"}, accionesCompras()), "compras");
 
         contenido.add(new DashboardModuloPanel("Finanzas / Contabilidad",
             "Estado de resultados, gastos, flujo de caja y presupuesto",
@@ -265,6 +265,36 @@ public class MainShell extends JFrame {
             btnBajas.addActionListener(e -> new BajasInventarioView(token).setVisible(true));
             wrap.add(btnBajas);
         }
+        return wrap;
+    }
+
+    /** Acciones rápidas del módulo Compras (M3 operativo). */
+    private JComponent accionesCompras() {
+        JPanel wrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        wrap.setOpaque(false);
+
+        if (usuario.esAdministrador()) {
+            JButton btnProv = GalaxTheme.botonSecundario("Proveedores");
+            btnProv.addActionListener(e -> new ProveedoresView(token).setVisible(true));
+            wrap.add(btnProv);
+        }
+
+        if (usuario.esAdministrador() || usuario.esGerente()) {
+            JButton btnOC = GalaxTheme.botonSecundario("Órdenes de compra");
+            btnOC.addActionListener(e -> new OrdenesCompraView(token).setVisible(true));
+            wrap.add(btnOC);
+
+            JButton btnCxP = GalaxTheme.botonSecundario("Cuentas por pagar");
+            btnCxP.addActionListener(e -> new CuentasPorPagarView(token).setVisible(true));
+            wrap.add(btnCxP);
+        }
+
+        if (usuario.esGerente()) {
+            JButton btnAprob = GalaxTheme.botonPrimario("Aprobar órdenes");
+            btnAprob.addActionListener(e -> new AprobacionOrdenesView(token).setVisible(true));
+            wrap.add(btnAprob);
+        }
+
         return wrap;
     }
 

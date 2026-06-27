@@ -1,0 +1,570 @@
+package galax.erp.controlador;
+
+import galax.erp.dominio.*;
+import galax.erp.persistencia.BaseDAO;
+import galax.erp.persistencia.dao.*;
+import galax.erp.seguridad.GestorSesion;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+
+/**
+ * ComprasController — lógica de negocio del módulo Compras / Aprovisionamiento (M3).
+ * Cubre: maestro de proveedores, órdenes de compra con aprobación del Gerente sobre
+ * umbral, recepción transaccional (stock + lote + detalle OC + CxP) y pagos de CxP.
+ */
+public class ComprasController {
+
+    // ── Resultado genérico ────────────────────────────────────────────────────
+
+    public static class ResultadoCompras {
+        public enum Estado { EXITO, NO_AUTORIZADO, DATO_INVALIDO, NO_ENCONTRADO, ERROR_SISTEMA }
+        private final Estado estado;
+        private final String mensaje;
+        private final Object datos;
+
+        ResultadoCompras(Estado estado, String mensaje, Object datos) {
+            this.estado  = estado;
+            this.mensaje = mensaje;
+            this.datos   = datos;
+        }
+
+        public Estado getEstado()   { return estado; }
+        public String getMensaje()  { return mensaje; }
+        public Object getDatos()    { return datos; }
+        public boolean fueExitoso() { return estado == Estado.EXITO; }
+
+        static ResultadoCompras ok(String msg)           { return new ResultadoCompras(Estado.EXITO, msg, null); }
+        static ResultadoCompras ok(String msg, Object d) { return new ResultadoCompras(Estado.EXITO, msg, d); }
+        static ResultadoCompras error(Estado e, String msg) { return new ResultadoCompras(e, msg, null); }
+    }
+
+    // ── DAOs ─────────────────────────────────────────────────────────────────
+
+    private static final ProveedorDAO         provDAO   = new ProveedorDAO();
+    private static final ProductoProveedorDAO ppDAO     = new ProductoProveedorDAO();
+    private static final OrdenCompraDAO       ocDAO     = new OrdenCompraDAO();
+    private static final DetalleOrdenCompraDAO docDAO   = new DetalleOrdenCompraDAO();
+    private static final RecepcionDAO         recDAO    = new RecepcionDAO();
+    private static final DetalleRecepcionDAO  drecDAO   = new DetalleRecepcionDAO();
+    private static final CuentaPorPagarDAO    cxpDAO    = new CuentaPorPagarDAO();
+    private static final PagoDAO              pagoDAO   = new PagoDAO();
+    private static final ProductoDAO          prodDAO   = new ProductoDAO();
+    private static final LoteDAO              loteDAO   = new LoteDAO();
+    private static final ParametroDAO         paramDAO  = new ParametroDAO();
+    private static final MovimientoStockDAO   movDAO    = new MovimientoStockDAO();
+
+    // ── Parámetro: umbral de aprobación de OC ────────────────────────────────
+
+    private static final String CLAVE_UMBRAL = "umbral_aprobacion_oc";
+    private static final BigDecimal UMBRAL_DEFAULT = new BigDecimal("1000.00");
+
+    private static BigDecimal obtenerUmbral() {
+        try {
+            return BaseDAO.enTransaccion(conn -> paramDAO.buscarDecimal(conn, CLAVE_UMBRAL));
+        } catch (Exception e) {
+            return UMBRAL_DEFAULT;
+        }
+    }
+
+    // ── PROVEEDORES ───────────────────────────────────────────────────────────
+
+    public static List<Proveedor> listarProveedores(String token) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        try {
+            return BaseDAO.enTransaccion(conn -> provDAO.listarTodos(conn));
+        } catch (Exception e) { return List.of(); }
+    }
+
+    public static List<Proveedor> buscarProveedores(String token, String texto) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        try {
+            return BaseDAO.enTransaccion(conn -> provDAO.buscarPorNombre(conn, texto));
+        } catch (Exception e) { return List.of(); }
+    }
+
+    /** Solo ADMINISTRADOR puede crear o editar proveedores. */
+    public static ResultadoCompras crearProveedor(String token,
+            String ruc, String razonSocial, String contacto, String telefono,
+            String condicionPago) {
+
+        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR))
+            return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
+                "Solo el administrador puede crear proveedores.");
+        if (ruc == null || !ruc.trim().matches("^[0-9]{11}$"))
+            return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                "El RUC debe tener exactamente 11 dígitos numéricos.");
+        if (razonSocial == null || razonSocial.isBlank())
+            return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                "La razón social es obligatoria.");
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                Proveedor existente = provDAO.buscarPorRuc(conn, ruc.trim());
+                if (existente != null)
+                    return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                        "Ya existe un proveedor con ese RUC.");
+                Proveedor p = new Proveedor();
+                p.setRuc(ruc.trim());
+                p.setRazonSocial(razonSocial.trim());
+                if (contacto != null && !contacto.isBlank()) p.setContacto(contacto.trim());
+                if (telefono != null && !telefono.isBlank()) p.setTelefono(telefono.trim());
+                if (condicionPago != null) p.setCondicionPago(condicionPago);
+                provDAO.crear(conn, p);
+                return ResultadoCompras.ok("Proveedor creado (ID " + p.getId() + ").", p);
+            });
+        } catch (Exception e) {
+            return ResultadoCompras.error(ResultadoCompras.Estado.ERROR_SISTEMA,
+                "Error al crear proveedor: " + e.getMessage());
+        }
+    }
+
+    public static ResultadoCompras actualizarProveedor(String token,
+            int idProveedor, String razonSocial, String contacto, String telefono,
+            String condicionPago, String estado) {
+
+        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR))
+            return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
+                "Solo el administrador puede editar proveedores.");
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                Proveedor p = provDAO.buscarPorId(conn, idProveedor);
+                if (p == null)
+                    return ResultadoCompras.error(ResultadoCompras.Estado.NO_ENCONTRADO,
+                        "Proveedor no encontrado.");
+                if (razonSocial != null && !razonSocial.isBlank()) p.setRazonSocial(razonSocial.trim());
+                p.setContacto(contacto != null && !contacto.isBlank() ? contacto.trim() : null);
+                p.setTelefono(telefono != null && !telefono.isBlank() ? telefono.trim() : null);
+                if (condicionPago != null) p.setCondicionPago(condicionPago);
+                if (estado != null) p.setEstado(estado);
+                provDAO.actualizar(conn, p);
+                return ResultadoCompras.ok("Proveedor actualizado.", p);
+            });
+        } catch (Exception e) {
+            return ResultadoCompras.error(ResultadoCompras.Estado.ERROR_SISTEMA,
+                "Error al actualizar proveedor: " + e.getMessage());
+        }
+    }
+
+    // ── ÓRDENES DE COMPRA ─────────────────────────────────────────────────────
+
+    public static List<OrdenCompra> listarOrdenes(String token) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        try {
+            return BaseDAO.enTransaccion(conn -> ocDAO.listarTodas(conn));
+        } catch (Exception e) { return List.of(); }
+    }
+
+    public static List<OrdenCompra> listarOrdenesPendientesAprobacion(String token) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        try {
+            return BaseDAO.enTransaccion(conn -> ocDAO.listarPorEstado(conn, OrdenCompra.PENDIENTE_APROBACION));
+        } catch (Exception e) { return List.of(); }
+    }
+
+    public static List<DetalleOrdenCompra> listarDetallesOrden(String token, int idOrden) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        try {
+            return BaseDAO.enTransaccion(conn -> docDAO.listarPorOrden(conn, idOrden));
+        } catch (Exception e) { return List.of(); }
+    }
+
+    /**
+     * Crea una OC con sus líneas. Aplica la regla del umbral:
+     *   total > umbral  → PENDIENTE_APROBACION (Gerente la resuelve)
+     *   total <= umbral → APROBADA automáticamente
+     * Administrador y Gerente pueden crear órdenes.
+     */
+    public static ResultadoCompras crearOrden(String token, int idProveedor,
+            List<int[]> lineas) {
+        // lineas: cada int[] = {idProducto, cantidad}
+
+        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR) &&
+            !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
+            return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
+                "Solo administrador o gerente pueden crear órdenes.");
+        if (lineas == null || lineas.isEmpty())
+            return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                "La orden debe tener al menos una línea.");
+        try {
+            Usuario usuario = GestorSesion.getUsuario(token);
+            BigDecimal umbral = obtenerUmbral();
+
+            return BaseDAO.enTransaccion(conn -> {
+                Proveedor prov = provDAO.buscarPorId(conn, idProveedor);
+                if (prov == null || prov.getEstado().equals(Proveedor.ESTADO_INACTIVO))
+                    return ResultadoCompras.error(ResultadoCompras.Estado.NO_ENCONTRADO,
+                        "Proveedor no encontrado o inactivo.");
+
+                OrdenCompra oc = new OrdenCompra();
+                oc.setIdProveedor(idProveedor);
+                oc.setIdUsuarioCrea(usuario.getId());
+                oc.setEstado(OrdenCompra.BORRADOR);
+                ocDAO.crear(conn, oc);
+
+                BigDecimal total = BigDecimal.ZERO;
+                for (int[] linea : lineas) {
+                    int idProd = linea[0];
+                    int cantidad = linea[1];
+                    if (cantidad <= 0) continue;
+                    Producto prod = prodDAO.buscarPorId(conn, idProd);
+                    if (prod == null) continue;
+                    // Usa el costo promedio actual como precio de referencia
+                    BigDecimal costoUnit = prod.getCostoPromedio().compareTo(BigDecimal.ZERO) > 0
+                        ? prod.getCostoPromedio() : BigDecimal.ONE;
+
+                    DetalleOrdenCompra det = new DetalleOrdenCompra();
+                    det.setIdOrden(oc.getId());
+                    det.setIdProducto(idProd);
+                    det.setCantidad(cantidad);
+                    det.setCostoUnitario(costoUnit);
+                    docDAO.crear(conn, det);
+                    total = total.add(costoUnit.multiply(BigDecimal.valueOf(cantidad)));
+                }
+
+                // Determinar estado según umbral
+                String estadoFinal = total.compareTo(umbral) > 0
+                    ? OrdenCompra.PENDIENTE_APROBACION
+                    : OrdenCompra.APROBADA;
+                oc.setTotal(total);
+                ocDAO.actualizarTotal(conn, oc.getId(), total);
+                ocDAO.actualizarEstado(conn, oc.getId(), estadoFinal);
+                oc.setEstado(estadoFinal);
+
+                String msg = "OC-" + oc.getId() + " creada";
+                if (estadoFinal.equals(OrdenCompra.PENDIENTE_APROBACION))
+                    msg += " (total S/ " + total.setScale(2) + " supera el umbral de aprobación — pendiente del Gerente).";
+                else
+                    msg += " y aprobada automáticamente (total S/ " + total.setScale(2) + ").";
+                return ResultadoCompras.ok(msg, oc);
+            });
+        } catch (Exception e) {
+            return ResultadoCompras.error(ResultadoCompras.Estado.ERROR_SISTEMA,
+                "Error al crear la orden: " + e.getMessage());
+        }
+    }
+
+    /** Actualiza las líneas de una OC en estado BORRADOR. */
+    public static ResultadoCompras actualizarLineasOrden(String token, int idOrden,
+            List<int[]> lineas) {
+
+        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR) &&
+            !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
+            return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
+                "Sin autorización para editar órdenes.");
+        try {
+            BigDecimal umbral = obtenerUmbral();
+            return BaseDAO.enTransaccion(conn -> {
+                OrdenCompra oc = ocDAO.buscarPorId(conn, idOrden);
+                if (oc == null)
+                    return ResultadoCompras.error(ResultadoCompras.Estado.NO_ENCONTRADO,
+                        "Orden no encontrada.");
+                if (!oc.getEstado().equals(OrdenCompra.BORRADOR))
+                    return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                        "Solo se pueden editar órdenes en estado BORRADOR.");
+
+                docDAO.eliminarPorOrden(conn, idOrden);
+                BigDecimal total = BigDecimal.ZERO;
+                for (int[] linea : lineas) {
+                    int idProd = linea[0]; int cantidad = linea[1];
+                    if (cantidad <= 0) continue;
+                    Producto prod = prodDAO.buscarPorId(conn, idProd);
+                    if (prod == null) continue;
+                    BigDecimal costoUnit = prod.getCostoPromedio().compareTo(BigDecimal.ZERO) > 0
+                        ? prod.getCostoPromedio() : BigDecimal.ONE;
+                    DetalleOrdenCompra det = new DetalleOrdenCompra();
+                    det.setIdOrden(idOrden); det.setIdProducto(idProd);
+                    det.setCantidad(cantidad); det.setCostoUnitario(costoUnit);
+                    docDAO.crear(conn, det);
+                    total = total.add(costoUnit.multiply(BigDecimal.valueOf(cantidad)));
+                }
+                String estadoFinal = total.compareTo(umbral) > 0
+                    ? OrdenCompra.PENDIENTE_APROBACION : OrdenCompra.APROBADA;
+                ocDAO.actualizarTotal(conn, idOrden, total);
+                ocDAO.actualizarEstado(conn, idOrden, estadoFinal);
+                return ResultadoCompras.ok("Orden actualizada. Nuevo total: S/ " + total.setScale(2) + ".");
+            });
+        } catch (Exception e) {
+            return ResultadoCompras.error(ResultadoCompras.Estado.ERROR_SISTEMA,
+                "Error al actualizar la orden: " + e.getMessage());
+        }
+    }
+
+    /** GERENTE aprueba o rechaza una OC pendiente. */
+    public static ResultadoCompras resolverOrden(String token, int idOrden,
+            boolean aprobar, String observacion) {
+
+        if (!GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
+            return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
+                "Solo el Gerente puede aprobar o rechazar órdenes.");
+        if (!aprobar && (observacion == null || observacion.isBlank()))
+            return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                "El motivo de rechazo es obligatorio.");
+        try {
+            Usuario gerente = GestorSesion.getUsuario(token);
+            return BaseDAO.enTransaccion(conn -> {
+                OrdenCompra oc = ocDAO.buscarPorId(conn, idOrden);
+                if (oc == null)
+                    return ResultadoCompras.error(ResultadoCompras.Estado.NO_ENCONTRADO,
+                        "Orden no encontrada.");
+                if (!oc.getEstado().equals(OrdenCompra.PENDIENTE_APROBACION))
+                    return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                        "Solo se pueden resolver órdenes en estado PENDIENTE_APROBACION.");
+                String nuevoEstado = aprobar ? OrdenCompra.APROBADA : OrdenCompra.RECHAZADA;
+                ocDAO.registrarResolucion(conn, idOrden, nuevoEstado, gerente.getId(), observacion);
+                return ResultadoCompras.ok("Orden " + (aprobar ? "aprobada" : "rechazada") + " correctamente.");
+            });
+        } catch (Exception e) {
+            return ResultadoCompras.error(ResultadoCompras.Estado.ERROR_SISTEMA,
+                "Error al resolver la orden: " + e.getMessage());
+        }
+    }
+
+    // ── RECEPCIÓN DE MERCADERÍA ───────────────────────────────────────────────
+
+    /**
+     * Registra la recepción de mercadería contra una OC aprobada/enviada.
+     * Transaccional (RF-COM-03):
+     *   1. Crea cabecera de recepción.
+     *   2. Por cada línea: crea detalle_recepcion, incrementa stock, actualiza
+     *      costo promedio, crea lote si perecible, registra movimiento_stock,
+     *      actualiza cantidad_recibida en detalle_oc.
+     *   3. Actualiza estado de la OC (RECIBIDA_PARCIAL / RECIBIDA_TOTAL).
+     *   4. Si el proveedor es a crédito: crea cuenta_por_pagar.
+     *
+     * @param lineasRecepcion cada int[] = {idDetallOC, idProducto, cantidadRecibida,
+     *                                      esPerecible(1/0), (si perecible: numeroLote, fechaVencStr)}
+     *        Se usa List&lt;LineaRecepcion&gt; para mayor claridad.
+     */
+    public static ResultadoCompras registrarRecepcion(String token, int idOrden,
+            String observacion, List<LineaRecepcion> lineas,
+            LocalDate fechaVencimientoCxP) {
+
+        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR) &&
+            !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
+            return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
+                "Solo administrador o gerente pueden registrar recepciones.");
+        if (lineas == null || lineas.isEmpty())
+            return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                "Debe seleccionar al menos una línea a recibir.");
+        try {
+            Usuario usuario = GestorSesion.getUsuario(token);
+            return BaseDAO.enTransaccion(conn -> {
+                OrdenCompra oc = ocDAO.buscarPorId(conn, idOrden);
+                if (oc == null)
+                    return ResultadoCompras.error(ResultadoCompras.Estado.NO_ENCONTRADO,
+                        "Orden no encontrada.");
+                if (!oc.getEstado().equals(OrdenCompra.APROBADA) &&
+                    !oc.getEstado().equals(OrdenCompra.ENVIADA) &&
+                    !oc.getEstado().equals(OrdenCompra.RECIBIDA_PARCIAL))
+                    return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                        "La orden debe estar en estado APROBADA, ENVIADA o RECIBIDA_PARCIAL.");
+
+                // 1. Cabecera recepción
+                Recepcion rec = new Recepcion();
+                rec.setIdOrden(idOrden);
+                rec.setIdUsuario(usuario.getId());
+                if (observacion != null && !observacion.isBlank())
+                    rec.setObservacion(observacion.trim());
+                recDAO.crear(conn, rec);
+
+                int totalRecibido = 0;
+                for (LineaRecepcion lr : lineas) {
+                    if (lr.cantidadRecibida <= 0) continue;
+                    Producto prod = prodDAO.buscarPorId(conn, lr.idProducto);
+                    if (prod == null) continue;
+
+                    // 2a. Lote si perecible
+                    Integer idLote = null;
+                    if (prod.isEsPerecible()) {
+                        if (lr.numeroLote == null || lr.numeroLote.isBlank() || lr.fechaVencimiento == null)
+                            throw new java.sql.SQLException(
+                                "Producto perecible \"" + prod.getNombre() + "\" requiere lote y fecha de vencimiento.");
+                        Lote lote = new Lote();
+                        lote.setIdProducto(lr.idProducto);
+                        lote.setNumeroLote(lr.numeroLote.trim());
+                        lote.setFechaVencimiento(lr.fechaVencimiento);
+                        lote.setStockLote(lr.cantidadRecibida);
+                        lote.setCostoUnitario(lr.costoUnitario);
+                        loteDAO.crearConIdGenerado(conn, lote);
+                        idLote = lote.getId();
+                    }
+
+                    // 2b. Detalle recepción
+                    DetalleRecepcion dr = new DetalleRecepcion();
+                    dr.setIdRecepcion(rec.getId());
+                    dr.setIdProducto(lr.idProducto);
+                    dr.setIdLote(idLote);
+                    dr.setCantidadRecibida(lr.cantidadRecibida);
+                    dr.setCostoUnitario(lr.costoUnitario);
+                    drecDAO.crear(conn, dr);
+
+                    // 2c. Incrementar stock + actualizar costo promedio
+                    int stockAnterior = prod.getStock();
+                    int stockNuevo    = stockAnterior + lr.cantidadRecibida;
+                    if (lr.costoUnitario.signum() > 0) {
+                        BigDecimal totalAnterior = prod.getCostoPromedio()
+                            .multiply(BigDecimal.valueOf(stockAnterior));
+                        BigDecimal totalNuevo = lr.costoUnitario
+                            .multiply(BigDecimal.valueOf(lr.cantidadRecibida));
+                        BigDecimal nuevoCosto = totalAnterior.add(totalNuevo)
+                            .divide(BigDecimal.valueOf(stockNuevo), 4, java.math.RoundingMode.HALF_UP);
+                        prod.setCostoPromedio(nuevoCosto);
+                    }
+                    prod.setStock(stockNuevo);
+                    prodDAO.actualizar(conn, prod);
+
+                    // 2d. Movimiento de stock INGRESO
+                    MovimientoStock mov = new MovimientoStock();
+                    mov.setIdProducto(lr.idProducto);
+                    mov.setNombreProducto(prod.getNombre());
+                    mov.setTipo(MovimientoStock.TIPO_INGRESO);
+                    mov.setStockAnterior(stockAnterior);
+                    mov.setStockNuevo(stockNuevo);
+                    mov.setPrecioCompraUnit(lr.costoUnitario);
+                    mov.setIdUsuario(usuario.getId());
+                    mov.setNombreUsuario(usuario.getUsuario());
+                    mov.setReferencia("OC-" + idOrden);
+                    movDAO.crear(conn, mov);
+
+                    // 2e. Actualizar cantidad_recibida en detalle_oc
+                    docDAO.incrementarCantidadRecibida(conn, lr.idDetalleOC, lr.cantidadRecibida);
+                    totalRecibido += lr.cantidadRecibida;
+                }
+
+                // 3. Estado de la OC: ¿todas las líneas completas?
+                List<DetalleOrdenCompra> detalles = docDAO.listarPorOrden(conn, idOrden);
+                boolean total = detalles.stream().allMatch(d -> d.getCantidadRecibida() >= d.getCantidad());
+                String nuevoEstadoOC = total ? OrdenCompra.RECIBIDA_TOTAL : OrdenCompra.RECIBIDA_PARCIAL;
+                ocDAO.actualizarEstado(conn, idOrden, nuevoEstadoOC);
+
+                // 4. Cuenta por pagar si es a crédito y la OC quedó RECIBIDA_TOTAL
+                Proveedor prov = provDAO.buscarPorId(conn, oc.getIdProveedor());
+                if (total && prov != null && prov.getCondicionPago().equals(Proveedor.COND_CREDITO)) {
+                    CuentaPorPagar cxp = new CuentaPorPagar();
+                    cxp.setIdOrden(idOrden);
+                    cxp.setIdRecepcion(rec.getId());
+                    cxp.setMonto(oc.getTotal());
+                    cxp.setSaldo(oc.getTotal());
+                    LocalDate venc = fechaVencimientoCxP != null ? fechaVencimientoCxP : LocalDate.now().plusDays(30);
+                    cxp.setFechaVencimiento(venc);
+                    cxpDAO.crear(conn, cxp);
+                }
+
+                return ResultadoCompras.ok("Recepción registrada (" + totalRecibido + " u.) — OC queda en " + nuevoEstadoOC + ".", rec);
+            });
+        } catch (Exception e) {
+            return ResultadoCompras.error(ResultadoCompras.Estado.ERROR_SISTEMA,
+                "Error al registrar la recepción: " + e.getMessage());
+        }
+    }
+
+    /** DTO para una línea de recepción. */
+    public static class LineaRecepcion {
+        public final int idDetalleOC;
+        public final int idProducto;
+        public final int cantidadRecibida;
+        public final BigDecimal costoUnitario;
+        public final String numeroLote;         // null si no perecible
+        public final LocalDate fechaVencimiento; // null si no perecible
+
+        public LineaRecepcion(int idDetalleOC, int idProducto, int cantidadRecibida,
+                BigDecimal costoUnitario, String numeroLote, LocalDate fechaVencimiento) {
+            this.idDetalleOC      = idDetalleOC;
+            this.idProducto       = idProducto;
+            this.cantidadRecibida = cantidadRecibida;
+            this.costoUnitario    = costoUnitario;
+            this.numeroLote       = numeroLote;
+            this.fechaVencimiento = fechaVencimiento;
+        }
+    }
+
+    // ── CUENTAS POR PAGAR Y PAGOS ─────────────────────────────────────────────
+
+    public static List<CuentaPorPagar> listarCxP(String token) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        try {
+            return BaseDAO.enTransaccion(conn -> cxpDAO.listarTodas(conn));
+        } catch (Exception e) { return List.of(); }
+    }
+
+    public static List<Pago> listarPagosDeCxP(String token, int idCxp) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        try {
+            return BaseDAO.enTransaccion(conn -> pagoDAO.listarPorCxP(conn, idCxp));
+        } catch (Exception e) { return List.of(); }
+    }
+
+    /**
+     * Registra un pago (total o parcial) de una CxP. Transaccional:
+     *   1. Crea el registro en 'pago'.
+     *   2. Descuenta el saldo y recalcula el estado de 'cuenta_por_pagar'.
+     */
+    public static ResultadoCompras registrarPago(String token, int idCxp,
+            BigDecimal monto, String metodo) {
+
+        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR) &&
+            !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
+            return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
+                "Solo administrador o gerente pueden registrar pagos.");
+        if (monto == null || monto.signum() <= 0)
+            return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                "El monto del pago debe ser mayor a 0.");
+        if (metodo == null || metodo.isBlank())
+            return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                "Seleccione un método de pago.");
+        try {
+            Usuario usuario = GestorSesion.getUsuario(token);
+            return BaseDAO.enTransaccion(conn -> {
+                CuentaPorPagar cxp = cxpDAO.buscarPorId(conn, idCxp);
+                if (cxp == null)
+                    return ResultadoCompras.error(ResultadoCompras.Estado.NO_ENCONTRADO,
+                        "Cuenta por pagar no encontrada.");
+                if (cxp.getEstado().equals(CuentaPorPagar.PAGADA))
+                    return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                        "La cuenta ya está completamente pagada.");
+                if (monto.compareTo(cxp.getSaldo()) > 0)
+                    return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                        "El monto supera el saldo pendiente (S/ " + cxp.getSaldo().setScale(2) + ").");
+
+                Pago pago = new Pago();
+                pago.setIdCxp(idCxp);
+                pago.setMonto(monto);
+                pago.setMetodo(metodo.toUpperCase().trim());
+                pago.setIdUsuario(usuario.getId());
+                pagoDAO.crear(conn, pago);
+                cxpDAO.registrarPago(conn, idCxp, monto);
+
+                return ResultadoCompras.ok("Pago de S/ " + monto.setScale(2) + " registrado.");
+            });
+        } catch (Exception e) {
+            return ResultadoCompras.error(ResultadoCompras.Estado.ERROR_SISTEMA,
+                "Error al registrar el pago: " + e.getMessage());
+        }
+    }
+
+    // ── Consultas de apoyo ────────────────────────────────────────────────────
+
+    public static Proveedor buscarProveedorPorId(String token, int id) {
+        if (!GestorSesion.esValido(token)) return null;
+        try { return BaseDAO.enTransaccion(conn -> provDAO.buscarPorId(conn, id)); }
+        catch (Exception e) { return null; }
+    }
+
+    public static OrdenCompra buscarOrdenPorId(String token, int id) {
+        if (!GestorSesion.esValido(token)) return null;
+        try { return BaseDAO.enTransaccion(conn -> ocDAO.buscarPorId(conn, id)); }
+        catch (Exception e) { return null; }
+    }
+
+    public static CuentaPorPagar buscarCxPPorId(String token, int id) {
+        if (!GestorSesion.esValido(token)) return null;
+        try { return BaseDAO.enTransaccion(conn -> cxpDAO.buscarPorId(conn, id)); }
+        catch (Exception e) { return null; }
+    }
+
+    public static BigDecimal obtenerUmbralPublico(String token) {
+        if (!GestorSesion.esValido(token)) return UMBRAL_DEFAULT;
+        return obtenerUmbral();
+    }
+}
