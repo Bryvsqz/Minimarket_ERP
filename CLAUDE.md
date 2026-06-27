@@ -43,7 +43,11 @@ y comenta en español la lógica de los métodos complejos.
   del TPS (en `galax.model.entities`, con double sobre archivos) se jubilan a
   medida que cada módulo se reconecta. Se mantiene el sub-paquete `erp` durante la
   transición para que ambas versiones convivan sin colisión de nombres.
-- Patrón MVC estricto: separar lógica de negocio, vista y persistencia.
+- **Patrón MVC estricto** (igual que el TPS; se mantiene al crecer). En la capa ERP
+  se materializa así: **Modelo** = `galax.erp.dominio` (entidades/POJOs en BigDecimal)
+  + `galax.erp.persistencia` (acceso a datos, patrón DAO sobre JDBC); **Vista** =
+  `galax.erp.vista` (Swing); **Controlador** = `galax.erp.controlador` (lógica de
+  negocio, orquesta DAO ↔ vista). La lógica nunca vive en la vista.
 - Vista: Java Swing (reutilizar GalaxTheme + FlatLaf como fuente única de estilo).
 - ERP: la persistencia es PostgreSQL (ya no archivos). Motivos (del informe AS-IS):
   falta de rollback, precisión de punto flotante en montos, búsqueda O(N),

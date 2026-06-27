@@ -16,6 +16,16 @@ login, un solo menú, una sola base de datos. El TPS es la base que evoluciona i
 sus clases **se modifican** para reconectarlas a PostgreSQL, y se le **añaden** los módulos
 nuevos. No son dos sistemas.
 
+## Arquitectura: MVC (igual que el TPS, se mantiene al crecer)
+
+- **Modelo** = `galax.erp.dominio` (entidades/POJOs en BigDecimal) + `galax.erp.persistencia`
+  (acceso a datos, patrón DAO sobre JDBC).
+- **Vista** = `galax.erp.vista` (Swing) — *se crea en M0*.
+- **Controlador** = `galax.erp.controlador` (lógica de negocio; orquesta DAO ↔ vista) —
+  *se crea en M0*.
+
+La lógica de negocio vive en el controlador, **nunca** en la vista (igual que el TPS).
+
 ## Estado al iniciar (2026-06-26)
 
 - **TPS terminado** (Java Swing, MVC, **sin Maven/Gradle**), hoy en `galax.*`
@@ -143,7 +153,7 @@ Al terminar un módulo → `git commit` → `/compact` → siguiente.
 > `docs/Mapa_Pantallas_ERP.md` para no omitir pantallas ni duplicar.
 
 ## Cómo trabajamos
-- Un módulo (M0…M5) por sesión. Al terminar: commit + `/compact` + siguiente.
+- Un módulo (M0…M5) a la vez. Al terminar: commit + `/compact` + siguiente.
 - Antes de un cambio amplio: plan corto y espera mi visto bueno.
 - M0 fija el patrón con cuidado; M1-M5 lo replican.
 - Sugerencia de modelo: M0 con esfuerzo alto (define el molde); M1-M5 con Sonnet 4.6 medio.
