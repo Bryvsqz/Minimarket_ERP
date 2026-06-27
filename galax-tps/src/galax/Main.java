@@ -1,46 +1,36 @@
 package galax;
 
 import com.formdev.flatlaf.FlatLightLaf;
+import galax.erp.persistencia.ConnectionManager;
+import galax.erp.vista.LoginView;
 import galax.model.dao.ProductoDAO;
-import galax.model.dao.UsuarioDAO;
 import galax.util.FileManager;
 import galax.util.GalaxTheme;
-import galax.view.cajero.LoginView;
 
 import javax.swing.*;
+import java.sql.Connection;
 
 /**
- * Main - Punto de entrada del sistema TPS Galax.
+ * Main - Punto de entrada del sistema Galax (TPS que crece hacia el ERP, Camino A).
  *
  * Responsabilidades:
- *   1. Garantizar que existe la carpeta /data
- *   2. Inicializar los DAOs (crear archivos semilla si no existen)
- *   3. Aplicar el Look & Feel del sistema operativo (verse nativo en Windows)
- *   4. Lanzar la pantalla de login en el Event Dispatch Thread de Swing
+ *   1. Aplicar el Look & Feel de la marca (GalaxTheme + FlatLaf).
+ *   2. Verificar la conexión a la base de datos del ERP (la autenticación y la
+ *      mayoría de módulos ya viven en PostgreSQL). Si la BD no responde, se avisa
+ *      con un mensaje claro en vez de fallar de forma opaca al primer login.
+ *   3. Preparar los datos de archivo que aún usa el flujo del cajero (POSView del
+ *      TPS) hasta que M1 reconecte el módulo de Ventas.
+ *   4. Lanzar la pantalla de login del ERP en el Event Dispatch Thread de Swing.
  *
- * Para ejecutar:
- *   javac -d out -sourcepath src src/galax/Main.java
- *   java  -cp out galax.Main
+ * Para ejecutar (requiere la BD levantada con `docker compose up -d`):
+ *   javac -encoding UTF-8 -cp "galax-tps/lib/*" -d galax-tps/out \
+ *         -sourcepath galax-tps/src galax-tps/src/galax/Main.java
+ *   java -cp "galax-tps/out;galax-tps/lib/*" galax.Main
  */
 public class Main {
 
     public static void main(String[] args) {
-        // 1) Carpeta de datos lista
-        FileManager.asegurarCarpetaDatos();
-
-        // 2) Inicialización de DAOs (semillas si los archivos están vacíos)
-        UsuarioDAO.inicializar();
-        ProductoDAO.inicializar();
-
-        // 3) Agregar encabezados descriptivos a archivos de datos existentes
-        //    que aún no los tengan (operación idempotente y no destructiva)
-        FileManager.asegurarEncabezadoEnArchivos();
-
-        // 4) Look & Feel: FlatLaf con personalizaciones de la marca Galax.
-        //    Activamos defaults globales (esquinas redondeadas sutiles, foco de
-        //    marca, header de tablas plano) ANTES de crear ventanas para que
-        //    todas las pantallas hereden el estilo. Si FlatLaf falla por algún
-        //    motivo (jar ausente, ClassLoader raro), caemos al L&F del sistema.
+        // 1) Look & Feel: defaults de la marca ANTES de crear ventanas.
         try {
             GalaxTheme.aplicarDefaults();
             FlatLightLaf.setup();
@@ -52,10 +42,36 @@ public class Main {
             } catch (Exception ignored) { /* L&F por defecto */ }
         }
 
-        // 5) Lanzar la pantalla de login en el EDT (regla de oro de Swing)
-        SwingUtilities.invokeLater(() -> {
-            LoginView login = new LoginView();
-            login.setVisible(true);
-        });
+        // 2) Datos de archivo que aún consume el flujo del cajero (TPS) hasta M1.
+        //    El login YA NO usa usuarios.txt: la fuente de verdad de auth es la BD.
+        FileManager.asegurarCarpetaDatos();
+        ProductoDAO.inicializar();
+        FileManager.asegurarEncabezadoEnArchivos();
+
+        // 3) Verificar conectividad con la BD del ERP (mensaje claro si Docker no está).
+        if (!baseDatosDisponible()) {
+            JOptionPane.showMessageDialog(null,
+                "No se pudo conectar a la base de datos del ERP en\n"
+                + ConnectionManager.url() + "\n\n"
+                + "Verifique que el contenedor esté levantado:\n"
+                + "    docker compose up -d\n\n"
+                + "y que el driver postgresql-*.jar esté en galax-tps/lib/.",
+                "Galax ERP - Base de datos no disponible",
+                JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+
+        // 4) Lanzar el login del ERP en el EDT (regla de oro de Swing).
+        SwingUtilities.invokeLater(() -> new LoginView().setVisible(true));
+    }
+
+    /** Prueba abrir y cerrar una conexión; true si la BD del ERP responde. */
+    private static boolean baseDatosDisponible() {
+        try (Connection conn = ConnectionManager.obtener()) {
+            return conn != null && !conn.isClosed();
+        } catch (Exception e) {
+            System.err.println("[Main] BD del ERP no disponible: " + e.getMessage());
+            return false;
+        }
     }
 }

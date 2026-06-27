@@ -43,6 +43,12 @@ public class Usuario {
     public LocalDateTime getFechaCreacion() { return fechaCreacion; }
     public Integer getIdAdminCreador() { return idAdminCreador; }
 
+    // ========== HELPERS DE ROL/ESTADO (para ruteo y RBAC) ==========
+    public boolean esCajero()        { return ROL_CAJERO.equals(rol); }
+    public boolean esAdministrador() { return ROL_ADMINISTRADOR.equals(rol); }
+    public boolean esGerente()       { return ROL_GERENTE.equals(rol); }
+    public boolean estaActivo()      { return ESTADO_ACTIVO.equals(estado); }
+
     // ========== SETTERS CON VALIDACIONES ==========
     public void setId(int id) {
         if (id < 0) throw new IllegalArgumentException("El ID no puede ser negativo.");
