@@ -2,9 +2,10 @@
 
 ## Qué es esto
 Sistema para el minimarket "Galax" (Trujillo, Perú), frente a la UPAO.
-Partimos de un TPS terminado y NO lo modificamos sin indicación: vamos a
-construir un ERP que lo extiende. Curso: Sistemas Empresariales (UPAO),
-docente Elías Santa Cruz.
+Partimos de un TPS terminado y lo HACEMOS CRECER hasta convertirlo en el ERP:
+**un solo sistema, no dos** (Camino A). El TPS es la base que evoluciona in-place
+(se modifica y se reconecta a la BD; no se desecha). Curso: Sistemas Empresariales
+(UPAO), docente Elías Santa Cruz.
 
 ## Tu rol
 Actúa como Senior Software Architect y desarrollador full-stack. Explica
@@ -12,37 +13,41 @@ decisiones de diseño con criterio, propón antes de ejecutar cambios grandes,
 y comenta en español la lógica de los métodos complejos.
 
 ## Estado actual
-- El TPS está TERMINADO y es la línea base ACEPTADA. Sus simplificaciones
-  (p. ej. el cajero aplica descuentos sin PIN) son decisiones deliberadas,
-  NO defectos. No las "corrijas".
-- **Base de datos del ERP: DISEÑADA E IMPLEMENTADA.** Recorrimos los 3 niveles:
-  ER conceptual → esquema lógico (docs/Modelo_Datos_ERP.md) → esquema físico
-  SQL (sql/esquema.sql, 18 tablas + vista + semillas), ya ejecutado y verificado
-  en PostgreSQL 15.3.
-- Alcance de la BD: base completa del TPS (10 tablas migradas a relacional) +
-  los 5 RF "Must" (INV-01, COM-01, COM-02, FIN-01, RH-01). Convenciones en
-  docs/Modelo_Datos_ERP.md (español snake_case, SERIAL, DECIMAL, borrado lógico,
-  categoria como tabla, 3 roles, empleado separado de usuario).
-- La BD corre en Docker (docker-compose.yml, Postgres 15.3, puerto host 5433);
-  cliente: TablePlus; ER presentable: sql/galax_erp.dbml para dbdiagram.io.
-- **Interfaces (mockups): EN CURSO.** Diseñamos antes de codificar, con mockups
-  de alta fidelidad (espejo 1:1 para la futura vista Swing) cotejados contra los
-  criterios de cada RF y el esquema físico. Listo: el marco (navegación RBAC
-  unificada de 3 niveles), los dashboards y las 7 pantallas Must; exportados a
-  /docs/mockups (*.html + index.html). En curso: los Should/Could por módulo
-  (siguiente: POS extendido).
-- PENDIENTE: terminar el diseño de los Should/Could; re-ejecutar esquema.sql en
-  el Postgres vivo al cerrar el diseño (hay cambios acumulados aún no aplicados:
-  orden_compra con observacion + estado RECHAZADA); migrar los datos de
-  /data/*.txt a la BD; y el código del ERP (Java) — aún sin escribir.
+- El TPS está TERMINADO y es la línea base. Sus simplificaciones (p. ej. el cajero
+  aplica descuentos sin PIN) son decisiones deliberadas, NO defectos: no las
+  "corrijas" salvo donde un RF las extienda explícitamente. En el Camino A el TPS
+  SÍ se modifica para hacerlo crecer (reconectarlo a la BD y sumarle módulos).
+- **Base de datos del ERP: DISEÑADA, IMPLEMENTADA y POBLADA.** 34 tablas + 1 vista
+  en PostgreSQL 15.3 (Docker, host 5433; db galax_erp, user galax/galax123).
+  ER conceptual → lógico (docs/Modelo_Datos_ERP.md) → físico (sql/esquema.sql) →
+  modelo presentable (sql/galax_erp.dbml). Cubre los 20 RF (5 Must + 9 Should +
+  6 Could). Convenciones: español snake_case, SERIAL, DECIMAL, borrado lógico,
+  categoria como tabla, 3 roles, empleado separado de usuario.
+- **Datos del TPS YA migrados** (.txt → BD) y verificados con totales de control
+  (galax.erp.migracion.MigradorTPS, operación de un solo uso ya ejecutada).
+- **Código — Fase A HECHA y verificada** (repo Git, rama main). En galax.erp.*:
+  `persistencia` (ConnectionManager, BaseDAO con transacción ACID,
+  PersistenciaException), `dominio` (34 POJOs con BigDecimal y validaciones en
+  setters, espejo del esquema), DAOs de inserción (migración).
+- **Interfaces:** 43 mockups HTML en /docs/mockups (espejo 1:1 para Swing) +
+  index.html. Diseño cerrado (marco RBAC de 3 niveles, dashboards, las 7 Must y
+  los Should/Could por módulo).
+- **EN CURSO:** hacer crecer el TPS módulo por módulo (Camino A) — reconectar lo
+  existente a la BD y añadir los módulos nuevos. Guía: docs/Continuar_ERP_Modulos.md.
 
 ## Arquitectura y reglas de oro
+- **Camino A (cómo crece el sistema):** el TPS evoluciona in-place hacia el ERP —
+  UN solo programa, UNA sola BD. Las clases del TPS SE MODIFICAN para reconectarlas
+  a PostgreSQL; los módulos nuevos se añaden. La capa ERP vive en el sub-paquete
+  `galax.erp.*` (dominio en BigDecimal + persistencia JDBC); las entidades viejas
+  del TPS (en `galax.model.entities`, con double sobre archivos) se jubilan a
+  medida que cada módulo se reconecta. Se mantiene el sub-paquete `erp` durante la
+  transición para que ambas versiones convivan sin colisión de nombres.
 - Patrón MVC estricto: separar lógica de negocio, vista y persistencia.
-- Vista: Java Swing.
-- TPS actual: persistencia en archivos planos .txt (CSV) en /data.
-- ERP: la persistencia MIGRA a base de datos relacional PostgreSQL.
-  Motivos (del informe AS-IS): falta de rollback, precisión de punto
-  flotante en montos, búsqueda O(N), concurrencia y reescritura de archivos.
+- Vista: Java Swing (reutilizar GalaxTheme + FlatLaf como fuente única de estilo).
+- ERP: la persistencia es PostgreSQL (ya no archivos). Motivos (del informe AS-IS):
+  falta de rollback, precisión de punto flotante en montos, búsqueda O(N),
+  concurrencia y reescritura de archivos.
 - En el ERP los montos van en DECIMAL (no double). Operaciones que tocan
   varias tablas (cobro, recepción de compra) deben ser transaccionales (ACID).
 - Validaciones rigurosas en los setters de los modelos. Manejo de errores
@@ -61,8 +66,11 @@ Los 20 requerimientos funcionales (RF) y las 20 historias de usuario (HU)
 son la fuente de verdad de qué construir. Implementa primero los "Must".
 
 ## Estructura del repositorio
-- /galax-tps  → código del TPS (Java, MVC).
-- /data       → archivos .txt del TPS (datos fuente para la futura migración).
+- /galax-tps  → código Java (MVC). El TPS en `galax.*` y la capa ERP en
+                `galax.erp.*` (dominio BigDecimal + persistencia JDBC + migración).
+                Jars en /galax-tps/lib (FlatLaf + driver PostgreSQL);
+                compilados en /galax-tps/out (ignorados por Git).
+- /data       → archivos .txt del TPS (datos fuente, YA migrados a la BD).
 - /sql        → esquema PostgreSQL del ERP (esquema.sql) y modelo para
                 dbdiagram.io (galax_erp.dbml).
 - /docs       → informe ERP, 20 HU, AS-IS, modelo de datos, guías y el
@@ -82,14 +90,18 @@ son la fuente de verdad de qué construir. Implementa primero los "Must".
 - docs/Mapa_Pantallas_ERP.md → inventario de pantallas por módulo, rol y prioridad.
 - docs/Interfaces_ERP.md → especificación de las pantallas diseñadas (sistema de
   diseño, navegación RBAC, dashboards y las 7 Must con su trazabilidad).
-- docs/Levantar_BD_Docker.md → cómo levantar la BD (Docker + TablePlus) y datos
-  de conexión.
+- docs/Levantar_BD_Docker.md → cómo levantar la BD (Docker + TablePlus), datos de
+  conexión y cómo compilar/ejecutar (build/run sin Maven).
+- docs/Continuar_ERP_Modulos.md → guía del Camino A: recorrido módulo por módulo
+  (reconectar el TPS a la BD + añadir módulos nuevos), con los mockups y POJOs por módulo.
 
 ## Cómo trabajamos
 - Una sesión de Claude Code por módulo o tarea grande.
 - Antes de un cambio amplio: propón un plan corto y espera mi visto bueno.
-- Al diseñar pantallas: cotéjalas contra los criterios de aceptación del RF y el
-  esquema físico (sql/esquema.sql); no inventes campos que no estén en la BD.
+- Cada pantalla se cobra contra su mockup, los criterios del RF y el esquema físico
+  (sql/esquema.sql); no inventes campos que no estén en la BD ni en el POJO.
 - No reintroduzcas como "mejoras" las simplificaciones deliberadas del TPS.
-- La migración de datos .txt → SQL es un riesgo clave: cuando llegue, validar
-  totales de control y cargar primero datos maestros, luego transaccionales.
+- Camino A: por cada módulo se hace vista + lógica + persistencia JUNTAS (no
+  cascarón aparte). Reconectar lo existente del TPS preservando su lógica probada
+  (vuelto, arqueo, consolidación de ítems); operaciones multi-tabla (cobro,
+  recepción) transaccionales (BaseDAO.enTransaccion).
