@@ -1,0 +1,453 @@
+package galax.erp.controlador;
+
+import galax.erp.dominio.*;
+import galax.erp.persistencia.BaseDAO;
+import galax.erp.persistencia.dao.*;
+import galax.erp.seguridad.GestorSesion;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * RrhhController — lógica de negocio del módulo Recursos Humanos (M5).
+ * Cubre: empleados (RF-RH-01), asistencia (RF-RH-02), planilla (RF-RH-03),
+ * evaluación de desempeño (RF-RH-04).
+ */
+public class RrhhController {
+
+    // ── Resultado genérico ────────────────────────────────────────────────────
+
+    public static class ResultadoRRHH {
+        public enum Estado { EXITO, NO_AUTORIZADO, DATO_INVALIDO, CONFLICTO, ERROR_SISTEMA }
+        private final Estado estado;
+        private final String mensaje;
+        private final Object datos;
+
+        ResultadoRRHH(Estado e, String m, Object d) { estado = e; mensaje = m; datos = d; }
+
+        public Estado getEstado()   { return estado; }
+        public String getMensaje()  { return mensaje; }
+        public Object getDatos()    { return datos; }
+        public boolean fueExitoso() { return estado == Estado.EXITO; }
+
+        static ResultadoRRHH ok(String m)           { return new ResultadoRRHH(Estado.EXITO, m, null); }
+        static ResultadoRRHH ok(String m, Object d) { return new ResultadoRRHH(Estado.EXITO, m, d); }
+        static ResultadoRRHH error(Estado e, String m) { return new ResultadoRRHH(e, m, null); }
+    }
+
+    // ── DAOs ─────────────────────────────────────────────────────────────────
+
+    private static final EmpleadoDAO   empleadoDAO   = new EmpleadoDAO();
+    private static final AsistenciaDAO asistenciaDAO = new AsistenciaDAO();
+    private static final PlanillaDAO   planillaDAO   = new PlanillaDAO();
+    private static final EvaluacionDAO evaluacionDAO = new EvaluacionDAO();
+
+    // ── Períodos ─────────────────────────────────────────────────────────────
+
+    public static List<String> periodosRecientes(int cantidad) {
+        List<String> lista = new ArrayList<>();
+        YearMonth actual = YearMonth.now();
+        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM");
+        for (int i = 0; i < cantidad; i++)
+            lista.add(actual.minusMonths(i).format(fmt));
+        return lista;
+    }
+
+    public static String periodoActual() {
+        return YearMonth.now().format(DateTimeFormatter.ofPattern("yyyy-MM"));
+    }
+
+    /** Períodos disponibles para evaluación ('YYYY-S1', 'YYYY-S2' últimos 4 semestres). */
+    public static List<String> periodosEvaluacion() {
+        List<String> lista = new ArrayList<>();
+        int anio = LocalDate.now().getYear();
+        int semestre = LocalDate.now().getMonthValue() <= 6 ? 1 : 2;
+        for (int i = 0; i < 4; i++) {
+            lista.add(anio + "-S" + semestre);
+            semestre--;
+            if (semestre < 1) { semestre = 2; anio--; }
+        }
+        return lista;
+    }
+
+    // =========================================================================
+    //   RF-RH-01: Gestión de empleados
+    // =========================================================================
+
+    public static List<Empleado> listarEmpleados(String token) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        try {
+            return BaseDAO.enTransaccion(conn -> empleadoDAO.listarTodos(conn));
+        } catch (Exception e) { return List.of(); }
+    }
+
+    public static List<Empleado> listarEmpleadosActivos(String token) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        try {
+            return BaseDAO.enTransaccion(conn -> empleadoDAO.listarActivos(conn));
+        } catch (Exception e) { return List.of(); }
+    }
+
+    public static int contarEmpleadosActivos(String token) {
+        if (!GestorSesion.esValido(token)) return 0;
+        try {
+            return BaseDAO.enTransaccion(conn -> empleadoDAO.contarActivos(conn));
+        } catch (Exception e) { return 0; }
+    }
+
+    public static ResultadoRRHH crearEmpleado(String token,
+                                               String dni, String nombres, String apellidos,
+                                               String cargo, String tipoContrato,
+                                               LocalDate fechaIngreso, BigDecimal remuneracion,
+                                               Integer idUsuario) {
+        if (!GestorSesion.esValido(token))
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO, "Sesión inválida.");
+        if (!GestorSesion.getUsuario(token).esAdministrador())
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO,
+                "Solo el Administrador puede gestionar empleados.");
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                if (empleadoDAO.buscarPorDni(conn, dni) != null)
+                    return ResultadoRRHH.error(ResultadoRRHH.Estado.CONFLICTO,
+                        "Ya existe un empleado con DNI " + dni + ".");
+                Empleado e = new Empleado();
+                e.setDni(dni);
+                e.setNombres(nombres);
+                e.setApellidos(apellidos);
+                e.setCargo(cargo);
+                e.setTipoContrato(tipoContrato);
+                e.setFechaIngreso(fechaIngreso);
+                e.setRemuneracionBase(remuneracion);
+                e.setIdUsuario(idUsuario);
+                empleadoDAO.crear(conn, e);
+                return ResultadoRRHH.ok("Empleado registrado correctamente.", e);
+            });
+        } catch (IllegalArgumentException ex) {
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.DATO_INVALIDO, ex.getMessage());
+        } catch (Exception ex) {
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.ERROR_SISTEMA,
+                "Error al crear empleado: " + ex.getMessage());
+        }
+    }
+
+    public static ResultadoRRHH actualizarEmpleado(String token, Empleado empleado) {
+        if (!GestorSesion.esValido(token))
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO, "Sesión inválida.");
+        if (!GestorSesion.getUsuario(token).esAdministrador())
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO,
+                "Solo el Administrador puede modificar empleados.");
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                empleadoDAO.actualizar(conn, empleado);
+                return ResultadoRRHH.ok("Empleado actualizado correctamente.");
+            });
+        } catch (IllegalArgumentException ex) {
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.DATO_INVALIDO, ex.getMessage());
+        } catch (Exception ex) {
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.ERROR_SISTEMA,
+                "Error al actualizar empleado: " + ex.getMessage());
+        }
+    }
+
+    public static ResultadoRRHH darDeBajaEmpleado(String token, int idEmpleado) {
+        if (!GestorSesion.esValido(token))
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO, "Sesión inválida.");
+        if (!GestorSesion.getUsuario(token).esAdministrador())
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO,
+                "Solo el Administrador puede dar de baja empleados.");
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                empleadoDAO.darDeBaja(conn, idEmpleado);
+                return ResultadoRRHH.ok("Empleado dado de baja correctamente.");
+            });
+        } catch (Exception ex) {
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.ERROR_SISTEMA,
+                "Error al dar de baja: " + ex.getMessage());
+        }
+    }
+
+    // =========================================================================
+    //   RF-RH-02: Control de asistencia
+    // =========================================================================
+
+    public static List<Asistencia> listarAsistenciaPeriodo(String token, String periodo) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        try {
+            return BaseDAO.enTransaccion(conn -> asistenciaDAO.listarPorPeriodo(conn, periodo));
+        } catch (Exception e) { return List.of(); }
+    }
+
+    /** Registros de asistencia del período enriquecidos con nombre del empleado. */
+    public static List<Object[]> listarAsistenciaConNombre(String token, String periodo) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                List<Empleado> empleados = empleadoDAO.listarActivos(conn);
+                List<Asistencia> asistencias = asistenciaDAO.listarPorPeriodo(conn, periodo);
+                List<Object[]> filas = new ArrayList<>();
+                for (Asistencia a : asistencias) {
+                    String nombre = empleados.stream()
+                        .filter(e -> e.getId() == a.getIdEmpleado())
+                        .map(e -> e.getNombres() + " " + e.getApellidos())
+                        .findFirst().orElse("(ID " + a.getIdEmpleado() + ")");
+                    filas.add(new Object[]{
+                        a.getId(), nombre, a.getFecha(), a.getEstado(),
+                        a.getHoraEntrada(), a.getHoraSalida()
+                    });
+                }
+                return filas;
+            });
+        } catch (Exception e) { return List.of(); }
+    }
+
+    public static int pctAsistenciaMes(String token, String periodo) {
+        if (!GestorSesion.esValido(token)) return 0;
+        try {
+            return BaseDAO.enTransaccion(conn -> asistenciaDAO.pctAsistenciaPeriodo(conn, periodo));
+        } catch (Exception e) { return 0; }
+    }
+
+    public static ResultadoRRHH registrarAsistencia(String token, int idEmpleado,
+                                                     LocalDate fecha, String estado,
+                                                     java.time.LocalTime horaEntrada,
+                                                     java.time.LocalTime horaSalida) {
+        if (!GestorSesion.esValido(token))
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO, "Sesión inválida.");
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                Asistencia a = new Asistencia();
+                a.setIdEmpleado(idEmpleado);
+                a.setFecha(fecha);
+                a.setEstado(estado);
+                a.setHoraEntrada(horaEntrada);
+                a.setHoraSalida(horaSalida);
+                asistenciaDAO.registrar(conn, a);
+                return ResultadoRRHH.ok("Asistencia registrada.");
+            });
+        } catch (IllegalArgumentException ex) {
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.DATO_INVALIDO, ex.getMessage());
+        } catch (Exception ex) {
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.ERROR_SISTEMA,
+                "Error al registrar asistencia: " + ex.getMessage());
+        }
+    }
+
+    // =========================================================================
+    //   RF-RH-03: Planilla
+    // =========================================================================
+
+    /**
+     * Genera la planilla de un período.
+     * Regla: neto = sueldo_base × (diasAsistidos / diasHabilesDelMes).
+     * Simplificación deliberada del TPS: sin ONP/AFP ni gratificaciones.
+     */
+    public static ResultadoRRHH generarPlanilla(String token, String periodo) {
+        if (!GestorSesion.esValido(token))
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO, "Sesión inválida.");
+        if (!GestorSesion.getUsuario(token).esAdministrador())
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO,
+                "Solo el Administrador puede generar la planilla.");
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                // Verificar si ya existe planilla para este período
+                if (planillaDAO.buscarPorPeriodo(conn, periodo) != null)
+                    return ResultadoRRHH.error(ResultadoRRHH.Estado.CONFLICTO,
+                        "Ya existe una planilla para el período " + periodo + ".");
+
+                List<Empleado> activos = empleadoDAO.listarActivos(conn);
+                if (activos.isEmpty())
+                    return ResultadoRRHH.error(ResultadoRRHH.Estado.DATO_INVALIDO,
+                        "No hay empleados activos para generar la planilla.");
+
+                // Días hábiles del mes (simplificación: 26 días estándar)
+                int diasHabiles = 26;
+
+                List<DetallePlanilla> detalles = new ArrayList<>();
+                for (Empleado emp : activos) {
+                    int diasAsistidos = asistenciaDAO.contarDiasAsistidos(conn, emp.getId(), periodo);
+                    BigDecimal sueldoBase = emp.getRemuneracionBase();
+                    // Proporcional por asistencia
+                    BigDecimal neto = sueldoBase
+                        .multiply(BigDecimal.valueOf(diasAsistidos))
+                        .divide(BigDecimal.valueOf(diasHabiles), 2, RoundingMode.HALF_UP);
+
+                    DetallePlanilla d = new DetallePlanilla();
+                    d.setIdEmpleado(emp.getId());
+                    d.setSueldoBase(sueldoBase);
+                    d.setDiasAsistidos(diasAsistidos);
+                    d.setDescuentos(BigDecimal.ZERO);
+                    d.setAdicionales(BigDecimal.ZERO);
+                    d.setNeto(neto);
+                    detalles.add(d);
+                }
+
+                Planilla planilla = new Planilla();
+                planilla.setPeriodo(periodo);
+                planilla.setIdUsuario(GestorSesion.getUsuario(token).getId());
+                planillaDAO.crearConDetalle(conn, planilla, detalles);
+                return ResultadoRRHH.ok("Planilla del período " + periodo + " generada.", planilla);
+            });
+        } catch (IllegalArgumentException ex) {
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.DATO_INVALIDO, ex.getMessage());
+        } catch (Exception ex) {
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.ERROR_SISTEMA,
+                "Error al generar planilla: " + ex.getMessage());
+        }
+    }
+
+    public static ResultadoRRHH marcarPlanillaPagada(String token, int idPlanilla) {
+        if (!GestorSesion.esValido(token))
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO, "Sesión inválida.");
+        if (!GestorSesion.getUsuario(token).esAdministrador())
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO,
+                "Solo el Administrador puede marcar la planilla como pagada.");
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                planillaDAO.marcarPagada(conn, idPlanilla);
+                return ResultadoRRHH.ok("Planilla marcada como PAGADA.");
+            });
+        } catch (Exception ex) {
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.ERROR_SISTEMA,
+                "Error al marcar planilla: " + ex.getMessage());
+        }
+    }
+
+    public static Planilla obtenerPlanillaPorPeriodo(String token, String periodo) {
+        if (!GestorSesion.esValido(token)) return null;
+        try {
+            return BaseDAO.enTransaccion(conn -> planillaDAO.buscarPorPeriodo(conn, periodo));
+        } catch (Exception e) { return null; }
+    }
+
+    public static List<Object[]> obtenerDetallePlanilla(String token, int idPlanilla) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        try {
+            return BaseDAO.enTransaccion(conn ->
+                planillaDAO.obtenerDetallesConNombre(conn, idPlanilla));
+        } catch (Exception e) { return List.of(); }
+    }
+
+    public static BigDecimal costoUltimaPlanilla(String token) {
+        if (!GestorSesion.esValido(token)) return BigDecimal.ZERO;
+        try {
+            return BaseDAO.enTransaccion(conn -> planillaDAO.totalUltimaPlanilla(conn));
+        } catch (Exception e) { return BigDecimal.ZERO; }
+    }
+
+    // =========================================================================
+    //   RF-RH-04: Evaluación de desempeño
+    // =========================================================================
+
+    /** Criterios estándar de evaluación para el minimarket Galax. */
+    public static final String[] CRITERIOS = {
+        "PUNTUALIDAD", "ATENCION_CLIENTE", "TRABAJO_EN_EQUIPO",
+        "PRODUCTIVIDAD", "INICIATIVA", "PRESENTACION", "EXACTITUD_CAJA"
+    };
+
+    public static List<Object[]> listarEvaluaciones(String token, String periodo) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        try {
+            return BaseDAO.enTransaccion(conn ->
+                evaluacionDAO.listarPorPeriodoConNombre(conn, periodo));
+        } catch (Exception e) { return List.of(); }
+    }
+
+    public static List<Object[]> listarEvaluacionesPendientes(String token) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        try {
+            return BaseDAO.enTransaccion(conn -> evaluacionDAO.listarPendientes(conn));
+        } catch (Exception e) { return List.of(); }
+    }
+
+    public static int contarEvaluacionesPendientes(String token) {
+        if (!GestorSesion.esValido(token)) return 0;
+        try {
+            return BaseDAO.enTransaccion(conn -> evaluacionDAO.contarPendientes(conn));
+        } catch (Exception e) { return 0; }
+    }
+
+    public static ResultadoRRHH registrarEvaluacion(String token,
+                                                      int idEmpleado, String periodo,
+                                                      int[] puntajesCriterios,
+                                                      String comentarios) {
+        if (!GestorSesion.esValido(token))
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO, "Sesión inválida.");
+        if (!GestorSesion.getUsuario(token).esAdministrador())
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO,
+                "Solo el Administrador puede registrar evaluaciones.");
+        if (puntajesCriterios.length != CRITERIOS.length)
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.DATO_INVALIDO,
+                "Se requieren puntajes para los " + CRITERIOS.length + " criterios.");
+        try {
+            int idEvaluador = GestorSesion.getUsuario(token).getId();
+            return BaseDAO.enTransaccion(conn -> {
+                List<DetalleEvaluacion> detalles = new ArrayList<>();
+                for (int i = 0; i < CRITERIOS.length; i++) {
+                    DetalleEvaluacion d = new DetalleEvaluacion();
+                    d.setCriterio(CRITERIOS[i]);
+                    d.setPuntaje(puntajesCriterios[i]);
+                    detalles.add(d);
+                }
+                Evaluacion ev = new Evaluacion();
+                ev.setIdEmpleado(idEmpleado);
+                ev.setPeriodo(periodo);
+                ev.setComentarios(comentarios);
+                ev.setIdEvaluador(idEvaluador);
+                evaluacionDAO.crearConDetalles(conn, ev, detalles);
+                return ResultadoRRHH.ok("Evaluación registrada correctamente.", ev);
+            });
+        } catch (IllegalArgumentException ex) {
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.DATO_INVALIDO, ex.getMessage());
+        } catch (Exception ex) {
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.ERROR_SISTEMA,
+                "Error al registrar evaluación: " + ex.getMessage());
+        }
+    }
+
+    public static ResultadoRRHH aprobarEvaluacion(String token, int idEvaluacion) {
+        if (!GestorSesion.esValido(token))
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO, "Sesión inválida.");
+        var usuario = GestorSesion.getUsuario(token);
+        if (!usuario.esGerente())
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO,
+                "Solo el Gerente puede aprobar evaluaciones.");
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                evaluacionDAO.aprobar(conn, idEvaluacion, usuario.getId());
+                return ResultadoRRHH.ok("Evaluación aprobada correctamente.");
+            });
+        } catch (Exception ex) {
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.ERROR_SISTEMA,
+                "Error al aprobar evaluación: " + ex.getMessage());
+        }
+    }
+
+    public static ResultadoRRHH devolverEvaluacion(String token, int idEvaluacion) {
+        if (!GestorSesion.esValido(token))
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO, "Sesión inválida.");
+        if (!GestorSesion.getUsuario(token).esGerente())
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO,
+                "Solo el Gerente puede devolver evaluaciones.");
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                evaluacionDAO.devolver(conn, idEvaluacion);
+                return ResultadoRRHH.ok("Evaluación devuelta para corrección.");
+            });
+        } catch (Exception ex) {
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.ERROR_SISTEMA,
+                "Error al devolver evaluación: " + ex.getMessage());
+        }
+    }
+
+    public static List<DetalleEvaluacion> obtenerCriteriosEvaluacion(String token, int idEvaluacion) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        try {
+            return BaseDAO.enTransaccion(conn -> evaluacionDAO.obtenerDetalles(conn, idEvaluacion));
+        } catch (Exception e) { return List.of(); }
+    }
+}

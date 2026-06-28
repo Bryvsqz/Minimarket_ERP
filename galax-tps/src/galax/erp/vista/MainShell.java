@@ -309,18 +309,31 @@ public class MainShell extends JFrame {
         return wrap;
     }
 
-    /**
-     * Acción del módulo RR. HH.: gestión de usuarios. Es una capacidad de
-     * configuración reservada al ADMINISTRADOR (el gerente no administra cuentas),
-     * por eso el botón solo se ofrece a ese rol.
-     */
+    /** Acciones rápidas del módulo RR. HH. (M5 operativo). */
     private JComponent accionesRRHH() {
-        if (!usuario.esAdministrador()) return null;
-        JButton btn = GalaxTheme.botonPrimario("Gestión de usuarios");
-        btn.addActionListener(e -> new UsuariosView(token).setVisible(true));
-        JPanel wrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        JPanel wrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         wrap.setOpaque(false);
-        wrap.add(btn);
+
+        if (usuario.esAdministrador()) {
+            JButton btnUsuarios = GalaxTheme.botonGhost("Usuarios");
+            btnUsuarios.addActionListener(e -> new UsuariosView(token).setVisible(true));
+            wrap.add(btnUsuarios);
+
+            JButton btnEmpleados = GalaxTheme.botonSecundario("Empleados");
+            btnEmpleados.addActionListener(e -> new RrhhView(token, "empleados").setVisible(true));
+            wrap.add(btnEmpleados);
+
+            JButton btnPlanilla = GalaxTheme.botonPrimario("Planilla");
+            btnPlanilla.addActionListener(e -> new RrhhView(token, "planilla").setVisible(true));
+            wrap.add(btnPlanilla);
+        }
+
+        if (usuario.esGerente()) {
+            JButton btnEval = GalaxTheme.botonPrimario("Aprobar evaluaciones");
+            btnEval.addActionListener(e -> new RrhhView(token, "evaluacion").setVisible(true));
+            wrap.add(btnEval);
+        }
+
         return wrap;
     }
 
