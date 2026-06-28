@@ -209,7 +209,7 @@ public class MainShell extends JFrame {
                 Componentes.kpiCard("Gastos operativos", "—", "Del período", Tono.ADVERTENCIA),
                 Componentes.kpiCard("Resultado del mes", "—", "Utilidad / pérdida", Tono.NEUTRO)),
             "Ingresos vs. Egresos",
-            new String[]{"Estado de resultados", "Gastos", "Presupuesto"}, null), "finanzas");
+            new String[]{"Estado de resultados", "Gastos", "Presupuesto"}, accionesFinanzas()), "finanzas");
 
         contenido.add(new DashboardModuloPanel("Recursos Humanos",
             "Empleados, asistencia, planilla y evaluación de desempeño",
@@ -295,6 +295,17 @@ public class MainShell extends JFrame {
             wrap.add(btnAprob);
         }
 
+        return wrap;
+    }
+
+    /** Acciones rápidas del módulo Finanzas (M4 operativo). */
+    private JComponent accionesFinanzas() {
+        JPanel wrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        wrap.setOpaque(false);
+
+        JButton btnFinanzas = GalaxTheme.botonPrimario("Abrir Finanzas");
+        btnFinanzas.addActionListener(e -> new FinanzasView(token).setVisible(true));
+        wrap.add(btnFinanzas);
         return wrap;
     }
 
