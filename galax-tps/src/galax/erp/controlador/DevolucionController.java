@@ -61,10 +61,11 @@ public class DevolucionController {
 
     // ── HU-19 — Buscar ticket ───────────────────────────────────────────────
     public static ResultadoDevolucion buscarTicket(String token, String correlativo) {
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR)
-                && !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
+        // Las devoluciones las opera el cajero desde el POS (admin/gerente también).
+        // El campo idAdmin de la devolución guarda quién la procesó (puede ser el cajero).
+        if (!GestorSesion.esValido(token))
             return new ResultadoDevolucion(ResultadoDevolucion.Estado.NO_AUTORIZADO,
-                "Se requiere rol Administrador o Gerente.", null);
+                "Sesión no válida.", null);
         if (correlativo == null || correlativo.isBlank())
             return new ResultadoDevolucion(ResultadoDevolucion.Estado.DATO_INVALIDO,
                 "Ingrese el correlativo del ticket.", null);
@@ -142,10 +143,11 @@ public class DevolucionController {
                                                           BigDecimal montoDevolver,
                                                           String tipoResolucion,
                                                           String motivo) {
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR)
-                && !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
+        // Las devoluciones las opera el cajero desde el POS (admin/gerente también).
+        // El campo idAdmin de la devolución guarda quién la procesó (puede ser el cajero).
+        if (!GestorSesion.esValido(token))
             return new ResultadoDevolucion(ResultadoDevolucion.Estado.NO_AUTORIZADO,
-                "Se requiere rol Administrador o Gerente.", null);
+                "Sesión no válida.", null);
         if (cantidad <= 0)
             return new ResultadoDevolucion(ResultadoDevolucion.Estado.DATO_INVALIDO,
                 "La cantidad a devolver debe ser > 0.", null);

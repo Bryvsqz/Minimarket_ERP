@@ -1,9 +1,11 @@
 package galax.erp.vista;
 
+import galax.erp.dominio.Cliente;
 import galax.erp.dominio.ItemVenta;
 import galax.erp.dominio.Ticket;
 import galax.erp.dominio.Venta;
 import galax.erp.persistencia.BaseDAO;
+import galax.erp.persistencia.dao.ClienteDAO;
 import galax.erp.persistencia.dao.ItemVentaDAO;
 import galax.erp.persistencia.dao.TicketDAO;
 import galax.erp.persistencia.dao.VentaDAO;
@@ -14,9 +16,6 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.awt.event.KeyEvent;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 /**
@@ -31,10 +30,10 @@ public class ReimpresionView extends JFrame {
     private JTextArea areaTicket;
     private JLabel labelMensaje;
 
-    private static final TicketDAO   ticketDAO = new TicketDAO();
-    private static final VentaDAO    ventaDAO  = new VentaDAO();
-    private static final ItemVentaDAO itemDAO  = new ItemVentaDAO();
-    private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss");
+    private static final TicketDAO   ticketDAO  = new TicketDAO();
+    private static final VentaDAO    ventaDAO   = new VentaDAO();
+    private static final ItemVentaDAO itemDAO   = new ItemVentaDAO();
+    private static final ClienteDAO  clienteDAO = new ClienteDAO();
 
     public ReimpresionView(String token) {
         this.token = token;
@@ -120,8 +119,10 @@ public class ReimpresionView extends JFrame {
                 Ticket ticket = ticketDAO.buscarPorCorrelativo(conn, corr);
                 if (ticket == null) return null;
                 Venta venta = ventaDAO.buscarPorId(conn, ticket.getIdVenta());
+                Cliente cliente = (venta != null && venta.getIdCliente() != null)
+                    ? clienteDAO.buscarPorId(conn, venta.getIdCliente()) : null;
                 List<ItemVenta> items = itemDAO.listarPorVenta(conn, ticket.getIdVenta());
-                return renderizarTicket(ticket, venta, items);
+                return ComprobanteTicket.render(ticket, venta, cliente, items);
             });
             if (texto == null) {
                 areaTicket.setText("");
@@ -134,38 +135,6 @@ public class ReimpresionView extends JFrame {
         } catch (Exception ex) {
             mostrarError("Error al buscar el ticket.");
         }
-    }
-
-    private String renderizarTicket(Ticket ticket, Venta venta, List<ItemVenta> items) {
-        StringBuilder sb = new StringBuilder();
-        String sep = "─".repeat(40);
-        sb.append("             GALAX\n");
-        sb.append("     Tienda · Trujillo, Perú\n");
-        sb.append(sep).append("\n");
-        sb.append("Ticket : ").append(ticket.getCorrelativo()).append("\n");
-        sb.append("Fecha  : ").append(ticket.getFechaHora().format(FMT)).append("\n");
-        if (venta != null)
-            sb.append("Método : ").append(venta.getMetodoPago() != null ? venta.getMetodoPago() : "—").append("\n");
-        sb.append(sep).append("\n");
-        sb.append(String.format("%-22s %5s %8s\n", "Producto", "Cant.", "Subtotal"));
-        sb.append(sep).append("\n");
-        BigDecimal total = BigDecimal.ZERO;
-        for (ItemVenta it : items) {
-            BigDecimal sub = it.getPrecioUnitario()
-                .multiply(BigDecimal.valueOf(it.getCantidad()))
-                .multiply(BigDecimal.ONE.subtract(
-                    it.getDescuento().divide(BigDecimal.valueOf(100), 4, RoundingMode.HALF_UP)))
-                .setScale(2, RoundingMode.HALF_UP);
-            total = total.add(sub);
-            String nombre = it.getNombreProducto();
-            if (nombre.length() > 20) nombre = nombre.substring(0, 19) + "…";
-            sb.append(String.format("%-22s %5d %8.2f\n", nombre, it.getCantidad(), sub));
-        }
-        sb.append(sep).append("\n");
-        sb.append(String.format("%-22s %5s %8.2f\n", "TOTAL", "S/", total));
-        sb.append(sep).append("\n");
-        sb.append("        ¡Gracias por su compra!\n");
-        return sb.toString();
     }
 
     private void imprimirTicket() {

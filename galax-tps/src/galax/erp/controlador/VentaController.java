@@ -192,26 +192,17 @@ public class VentaController {
         }
     }
 
-    public static ResultadoOperacion aplicarDescuento(String token, List<ItemVenta> items,
-                                                       int[] indices, double porcentaje) {
-        if (!GestorSesion.esValido(token))
-            return new ResultadoOperacion(ResultadoOperacion.Estado.NO_AUTORIZADO, "Sesión no válida.", null);
-        if (porcentaje < 0 || porcentaje > 100)
-            return new ResultadoOperacion(ResultadoOperacion.Estado.DATO_INVALIDO,
-                "El descuento debe estar entre 0 y 100.", null);
-        if (items.isEmpty())
-            return new ResultadoOperacion(ResultadoOperacion.Estado.DATO_INVALIDO, "Ticket vacío.", null);
-
-        int[] idx = (indices == null || indices.length == 0)
-            ? indicesTodos(items) : indices;
-        BigDecimal desc = BigDecimal.valueOf(porcentaje);
-        for (int i : idx) {
-            if (i >= 0 && i < items.size()) items.get(i).setDescuento(desc);
-        }
-        String msg = (indices == null || indices.length == 0)
-            ? String.format("Descuento %.0f%% aplicado al ticket.", porcentaje)
-            : String.format("Descuento %.0f%% en %d ítem(s).", porcentaje, idx.length);
-        return new ResultadoOperacion(ResultadoOperacion.Estado.EXITO, msg, null);
+    /**
+     * Lista los productos activos para la búsqueda manual EN VIVO del POS: la vista
+     * los carga una vez y filtra en memoria mientras el cajero escribe.
+     * (El descuento manual del cajero se retiró: los descuentos por línea vienen de
+     * las promociones automáticas (RF-VEN-02) o del canje de puntos (RF-VEN-01).)
+     */
+    public static List<Producto> listarProductosActivos(String token) {
+        if (!GestorSesion.esValido(token)) return new ArrayList<>();
+        try {
+            return BaseDAO.enTransaccion(productoDAO::listarActivos);
+        } catch (Exception e) { return new ArrayList<>(); }
     }
 
     public static ResultadoOperacion eliminarProductos(String token, List<ItemVenta> items, int[] indices) {
@@ -362,9 +353,4 @@ public class VentaController {
         items.add(nuevoItem);
     }
 
-    private static int[] indicesTodos(List<ItemVenta> items) {
-        int[] r = new int[items.size()];
-        for (int i = 0; i < r.length; i++) r[i] = i;
-        return r;
-    }
 }

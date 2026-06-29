@@ -13,20 +13,20 @@ import java.awt.*;
 import java.awt.event.KeyEvent;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 /**
  * DevolucionesView (ERP) — procesamiento de devoluciones reconectado a PostgreSQL.
+ * La opera el cajero desde el POS (M1-POS): solo ejecución, SIN historial
+ * (la consulta histórica se reubica en un panel de Admin/Gerente).
  * Flujo: ingresa correlativo → carga ítems → selecciona ítem → procesa.
- * Atajos: F3 buscar ticket, F2 procesar devolución, F5 refrescar historial, Esc cerrar.
+ * Atajos: F3 buscar ticket, F2 procesar devolución, Esc cerrar.
  */
 public class DevolucionesView extends JFrame {
 
     private final String token;
     private JTextField campoCorrelativo;
     private DefaultTableModel modeloItems;
-    private DefaultTableModel modeloHistorico;
     private JTable tablaItems;
     private JLabel labelMensaje;
     private JLabel labelTicketInfo;
@@ -35,26 +35,23 @@ public class DevolucionesView extends JFrame {
     private Venta ventaCargada;
     private List<DevolucionController.ItemTicket> itemsCargados;
 
-    private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
-
     public DevolucionesView(String token) {
         this.token = token;
 
         setTitle("GALAX ERP — Devoluciones");
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
-        setSize(1180, 740);
-        setMinimumSize(new Dimension(1080, 660));
+        setSize(640, 680);
+        setMinimumSize(new Dimension(560, 580));
         setLocationRelativeTo(null);
         getContentPane().setBackground(GalaxTheme.FONDO_PRINCIPAL);
         setLayout(new BorderLayout());
 
         add(construirEncabezado(), BorderLayout.NORTH);
 
-        JPanel cuerpo = new JPanel(new GridLayout(1, 2, 20, 0));
+        JPanel cuerpo = new JPanel(new BorderLayout());
         cuerpo.setBackground(GalaxTheme.FONDO_PRINCIPAL);
         cuerpo.setBorder(new EmptyBorder(20, 24, 20, 24));
-        cuerpo.add(construirPanelBusqueda());
-        cuerpo.add(construirPanelHistorico());
+        cuerpo.add(construirPanelBusqueda(), BorderLayout.CENTER);
         add(cuerpo, BorderLayout.CENTER);
 
         labelMensaje = new JLabel("  F3 Buscar ticket  ·  F2 Procesar devolución  ·  Esc Cerrar");
@@ -68,7 +65,6 @@ public class DevolucionesView extends JFrame {
         add(labelMensaje, BorderLayout.SOUTH);
 
         registrarAtajos();
-        cargarHistorico();
     }
 
     private JPanel construirEncabezado() {
@@ -134,7 +130,7 @@ public class DevolucionesView extends JFrame {
         tablaItems.getTableHeader().setBackground(GalaxTheme.FONDO_ALTERNO);
         tablaItems.getTableHeader().setFont(GalaxTheme.FUENTE_CAPTION);
         JScrollPane scroll = new JScrollPane(tablaItems);
-        scroll.setPreferredSize(new Dimension(0, 180));
+        scroll.setPreferredSize(new Dimension(0, 220));
         scroll.setAlignmentX(Component.LEFT_ALIGNMENT);
         p.add(scroll);
         p.add(Box.createRigidArea(new Dimension(0, 14)));
@@ -143,35 +139,6 @@ public class DevolucionesView extends JFrame {
         btnProcesar.setAlignmentX(Component.LEFT_ALIGNMENT);
         btnProcesar.addActionListener(e -> procesarDevolucion());
         p.add(btnProcesar);
-        return p;
-    }
-
-    private JPanel construirPanelHistorico() {
-        JPanel p = new JPanel(new BorderLayout(0, 10));
-        p.setBackground(GalaxTheme.FONDO_PANEL);
-        p.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(GalaxTheme.BORDE, 1, true),
-            new EmptyBorder(16, 18, 16, 18)));
-        JLabel tit = new JLabel("Historial de devoluciones");
-        tit.setFont(GalaxTheme.FUENTE_SUBTITULO);
-        tit.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
-        p.add(tit, BorderLayout.NORTH);
-
-        modeloHistorico = new DefaultTableModel(
-            new Object[]{"Ticket", "Producto", "Cant.", "Monto", "Tipo", "Admin", "Fecha"}, 0) {
-            @Override public boolean isCellEditable(int r, int c) { return false; }
-        };
-        JTable tabla = new JTable(modeloHistorico);
-        tabla.setFont(GalaxTheme.FUENTE_BODY);
-        tabla.setRowHeight(30);
-        tabla.setBackground(GalaxTheme.FONDO_PANEL);
-        tabla.getTableHeader().setBackground(GalaxTheme.FONDO_ALTERNO);
-        tabla.getTableHeader().setFont(GalaxTheme.FUENTE_CAPTION);
-        p.add(new JScrollPane(tabla), BorderLayout.CENTER);
-
-        JButton btnRefrescar = GalaxTheme.botonSecundario("F5  Refrescar");
-        btnRefrescar.addActionListener(e -> cargarHistorico());
-        p.add(btnRefrescar, BorderLayout.SOUTH);
         return p;
     }
 
@@ -241,27 +208,10 @@ public class DevolucionesView extends JFrame {
 
         if (r.fueExitoso()) {
             mostrarExito(r.getMensaje());
-            cargarHistorico();
             // Recargar ticket para ver saldo pendiente
             buscarTicket();
         } else {
             mostrarError(r.getMensaje());
-        }
-    }
-
-    private void cargarHistorico() {
-        modeloHistorico.setRowCount(0);
-        List<Devolucion> lista = DevolucionController.listarTodas(token);
-        for (Devolucion d : lista) {
-            modeloHistorico.addRow(new Object[]{
-                d.getCorrelativoTicket(),
-                d.getNombreProducto(),
-                d.getCantidad(),
-                String.format("S/ %.2f", d.getMontoDevolver()),
-                d.getTipoResolucion(),
-                d.getNombreAdmin(),
-                d.getFechaHora().format(FMT)
-            });
         }
     }
 
@@ -273,8 +223,6 @@ public class DevolucionesView extends JFrame {
         am.put("buscar", new AbstractAction() { @Override public void actionPerformed(java.awt.event.ActionEvent e) { buscarTicket(); }});
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_F2, 0), "procesar");
         am.put("procesar", new AbstractAction() { @Override public void actionPerformed(java.awt.event.ActionEvent e) { procesarDevolucion(); }});
-        im.put(KeyStroke.getKeyStroke(KeyEvent.VK_F5, 0), "refrescar");
-        am.put("refrescar", new AbstractAction() { @Override public void actionPerformed(java.awt.event.ActionEvent e) { cargarHistorico(); }});
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "salir");
         am.put("salir", new AbstractAction() { @Override public void actionPerformed(java.awt.event.ActionEvent e) { dispose(); }});
     }

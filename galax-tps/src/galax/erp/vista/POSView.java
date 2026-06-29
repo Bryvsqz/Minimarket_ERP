@@ -21,12 +21,17 @@ import java.util.List;
 /**
  * POSView (ERP) — Punto de venta del cajero reconectado a PostgreSQL.
  *
- * Cambios respecto al TPS:
+ * Cambios respecto al TPS / versión previa (M1-POS):
  *   - Usa ERP VentaController (BigDecimal, cobro ACID en un solo commit).
  *   - Gestiona List<ItemVenta> en memoria; Venta es solo la cabecera.
- *   - Acceso a CierreCajaView, DevolucionesView, ReimpresionView desde el POS.
- *   - Botón "Asociar cliente" (DNI → saldo puntos se muestra, asocia a la venta).
- *   - GestorSesion en lugar del TokenManager del TPS.
+ *   - Panel CLIENTE fijo arriba: campo de DNI (Enter) que muestra nombre y puntos
+ *     (reemplaza el antiguo botón "Asociar cliente"). El cobro exige DNI o permite
+ *     marcar la venta como "cliente ocasional" (sin puntos).
+ *   - Tabla con columna "Cant. desc. (S/)"; selección MÚLTIPLE para "Borrar producto".
+ *   - Búsqueda manual EN VIVO (BusquedaProductoDialog).
+ *   - Tras el cobro se muestra el COMPROBANTE (ComprobanteTicket), no un popup resumen.
+ *   - Se retiró el descuento manual del cajero: los descuentos vienen de promociones
+ *     automáticas (RF-VEN-02) o del canje de puntos (RF-VEN-01).
  */
 public class POSView extends JFrame {
 
@@ -43,9 +48,11 @@ public class POSView extends JFrame {
     private JLabel labelDescuento;
     private JLabel labelMensaje;
     private JLabel labelHora;
-    private JLabel labelClienteAsociado;
 
-    // Cliente asociado a la venta actual (opcional)
+    // Panel CLIENTE (DNI fijo arriba, espejo del mockup)
+    private JTextField campoDni;
+    private JLabel labelClienteNombre;
+    private JLabel labelClientePuntos;
     private Cliente clienteActual = null;
 
     private static final DateTimeFormatter FMT_HORA = DateTimeFormatter.ofPattern("HH:mm:ss");
@@ -57,8 +64,8 @@ public class POSView extends JFrame {
 
         setTitle("GALAX ERP — Punto de Venta");
         setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
-        setSize(1180, 720);
-        setMinimumSize(new Dimension(1080, 660));
+        setSize(1180, 740);
+        setMinimumSize(new Dimension(1080, 680));
         setLocationRelativeTo(null);
         getContentPane().setBackground(GalaxTheme.FONDO_PRINCIPAL);
         setLayout(new BorderLayout());
@@ -75,7 +82,7 @@ public class POSView extends JFrame {
 
         // Tabla de ítems (columna Cant. editable)
         modeloTabla = new DefaultTableModel(
-            new Object[]{"#", "Producto", "Cant.", "P.Unit.", "Desc%", "Subtotal"}, 0) {
+            new Object[]{"#", "Producto", "Cant.", "P.Unit.", "Desc%", "Cant. desc.", "Subtotal"}, 0) {
             @Override public boolean isCellEditable(int r, int c) { return c == 2; }
         };
         tablaItems = new JTable(modeloTabla);
@@ -114,12 +121,12 @@ public class POSView extends JFrame {
         lblTicket.setFont(GalaxTheme.FUENTE_SUBTITULO);
         lblTicket.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
 
-        labelClienteAsociado = new JLabel("Sin cliente asociado");
-        labelClienteAsociado.setFont(GalaxTheme.FUENTE_CAPTION);
-        labelClienteAsociado.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
+        JLabel lblHint = new JLabel("Escanee o use F4 para agregar productos");
+        lblHint.setFont(GalaxTheme.FUENTE_CAPTION);
+        lblHint.setForeground(GalaxTheme.TEXTO_TERCIARIO);
 
         headerTicket.add(lblTicket, BorderLayout.WEST);
-        headerTicket.add(labelClienteAsociado, BorderLayout.EAST);
+        headerTicket.add(lblHint, BorderLayout.EAST);
         panelTicket.add(headerTicket, BorderLayout.NORTH);
         panelTicket.add(scroll, BorderLayout.CENTER);
         panelTicket.add(construirPanelTotal(), BorderLayout.SOUTH);
@@ -224,14 +231,35 @@ public class POSView extends JFrame {
         return p;
     }
 
-    private JPanel construirPanelAcciones() {
+    private JComponent construirPanelAcciones() {
         JPanel panel = new JPanel();
         panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
         panel.setBackground(GalaxTheme.FONDO_PANEL);
-        panel.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(GalaxTheme.BORDE, 1, true),
-            new EmptyBorder(18, 18, 18, 18)));
-        panel.setPreferredSize(new Dimension(340, 0));
+        panel.setBorder(new EmptyBorder(18, 18, 18, 18));
+
+        // ── Cliente (DNI fijo arriba) ──
+        panel.add(seccionHeader("Cliente"));
+        panel.add(Box.createRigidArea(new Dimension(0, 8)));
+        campoDni = new JTextField();
+        GalaxTheme.estilizarCampo(campoDni);
+        campoDni.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
+        campoDni.setAlignmentX(Component.LEFT_ALIGNMENT);
+        campoDni.putClientProperty("JTextField.placeholderText", "DNI (8 dígitos) + Enter");
+        campoDni.addActionListener(e -> resolverCliente());
+        panel.add(campoDni);
+        panel.add(Box.createRigidArea(new Dimension(0, 6)));
+        labelClienteNombre = new JLabel("Sin cliente asociado");
+        labelClienteNombre.setFont(GalaxTheme.FUENTE_BODY_BOLD);
+        labelClienteNombre.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
+        labelClienteNombre.setAlignmentX(Component.LEFT_ALIGNMENT);
+        panel.add(labelClienteNombre);
+        labelClientePuntos = new JLabel(" ");
+        labelClientePuntos.setFont(GalaxTheme.FUENTE_CAPTION);
+        labelClientePuntos.setForeground(GalaxTheme.ACENTO_DORADO);
+        labelClientePuntos.setAlignmentX(Component.LEFT_ALIGNMENT);
+        panel.add(labelClientePuntos);
+
+        panel.add(Box.createRigidArea(new Dimension(0, 20)));
 
         // ── Escaneo ──
         panel.add(seccionHeader("Escaneo"));
@@ -241,35 +269,28 @@ public class POSView extends JFrame {
         campoEscaneo.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
         campoEscaneo.setFont(new Font("Segoe UI", Font.PLAIN, 16));
         campoEscaneo.setAlignmentX(Component.LEFT_ALIGNMENT);
+        campoEscaneo.putClientProperty("JTextField.placeholderText", "Código de barras…");
         campoEscaneo.addActionListener(e -> procesarEscaneo());
         panel.add(campoEscaneo);
         panel.add(Box.createRigidArea(new Dimension(0, 8)));
         JButton btnEscanear = GalaxTheme.botonPrimario("Escanear (Enter)");
         btnEscanear.setAlignmentX(Component.LEFT_ALIGNMENT);
+        btnEscanear.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
         btnEscanear.addActionListener(e -> procesarEscaneo());
         panel.add(btnEscanear);
 
         panel.add(Box.createRigidArea(new Dimension(0, 20)));
 
-        // ── Acciones del ticket ──
-        panel.add(seccionHeader("Ticket  [F3 Anular · F4 Buscar · F6 Desc.]"));
+        // ── Modificar ticket ──
+        panel.add(seccionHeader("Modificar ticket  [F4 Buscar · F3 Borrar]"));
         panel.add(Box.createRigidArea(new Dimension(0, 8)));
         JButton btnBuscar = botonAccion("F4  Búsqueda manual");
         btnBuscar.addActionListener(e -> abrirBusquedaManual());
         panel.add(btnBuscar);
         panel.add(Box.createRigidArea(new Dimension(0, 6)));
-        JButton btnDescuento = botonAccion("F6  Aplicar descuento");
-        btnDescuento.addActionListener(e -> abrirDescuento());
-        panel.add(btnDescuento);
-        panel.add(Box.createRigidArea(new Dimension(0, 6)));
-        JButton btnAnular = botonAccion("F3  Anular ítem / cancelar");
-        btnAnular.addActionListener(e -> abrirAnular());
-        panel.add(btnAnular);
-
-        panel.add(Box.createRigidArea(new Dimension(0, 6)));
-        JButton btnCliente = botonAccion("Asociar cliente (DNI)");
-        btnCliente.addActionListener(e -> asociarCliente());
-        panel.add(btnCliente);
+        JButton btnBorrar = botonAccion("F3  Borrar producto");
+        btnBorrar.addActionListener(e -> borrarProductos());
+        panel.add(btnBorrar);
 
         panel.add(Box.createRigidArea(new Dimension(0, 20)));
 
@@ -278,6 +299,7 @@ public class POSView extends JFrame {
         panel.add(Box.createRigidArea(new Dimension(0, 8)));
         JButton btnEfectivo = GalaxTheme.botonPrimario("F9  Cobrar en Efectivo");
         btnEfectivo.setAlignmentX(Component.LEFT_ALIGNMENT);
+        btnEfectivo.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
         btnEfectivo.addActionListener(e -> cobrarEfectivo());
         panel.add(btnEfectivo);
         panel.add(Box.createRigidArea(new Dimension(0, 8)));
@@ -302,7 +324,80 @@ public class POSView extends JFrame {
         btnReimprimir.addActionListener(e -> new ReimpresionView(token).setVisible(true));
         panel.add(btnReimprimir);
 
-        return panel;
+        JScrollPane scroll = new JScrollPane(panel,
+            JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.setBorder(BorderFactory.createLineBorder(GalaxTheme.BORDE, 1, true));
+        scroll.getViewport().setBackground(GalaxTheme.FONDO_PANEL);
+        scroll.setPreferredSize(new Dimension(360, 0));
+        scroll.getVerticalScrollBar().setUnitIncrement(16);
+        return scroll;
+    }
+
+    // ── Cliente ─────────────────────────────────────────────────────────────
+    /** Resuelve el DNI escrito: asocia al cliente (con puntos) u ofrece registrarlo. */
+    private void resolverCliente() {
+        String dni = campoDni.getText().trim();
+        if (dni.isEmpty()) return;
+        if (!dni.matches("\\d{8}")) { mostrarMensajeError("El DNI debe tener 8 dígitos."); return; }
+
+        ClienteController.ResultadoCliente rc = ClienteController.buscarPorDni(token, dni);
+        if (rc.fueExitoso()) {
+            setClienteActual((Cliente) rc.getDato());
+            mostrarMensajeExito("Cliente: " + clienteActual.getNombresApellidos());
+        } else {
+            int op = JOptionPane.showConfirmDialog(this,
+                "DNI no registrado. ¿Registrar al cliente ahora?", "Nuevo cliente", JOptionPane.YES_NO_OPTION);
+            if (op == JOptionPane.YES_OPTION) {
+                String nombre = JOptionPane.showInputDialog(this, "Nombre completo del cliente:");
+                if (nombre != null && !nombre.isBlank()) {
+                    ClienteController.ResultadoCliente rn = ClienteController.crear(token, dni, nombre.trim());
+                    if (rn.fueExitoso()) {
+                        setClienteActual((Cliente) rn.getDato());
+                        mostrarMensajeExito("Cliente registrado y asociado.");
+                    } else mostrarMensajeError(rn.getMensaje());
+                }
+            }
+        }
+        campoEscaneo.requestFocusInWindow();
+    }
+
+    /** Fija (o limpia, con null) el cliente de la venta y refresca el panel CLIENTE. */
+    private void setClienteActual(Cliente c) {
+        clienteActual = c;
+        if (c != null) {
+            ventaActiva.setIdCliente(c.getId());
+            campoDni.setText(c.getDni() != null ? c.getDni() : "");
+            labelClienteNombre.setText(c.getNombresApellidos());
+            labelClientePuntos.setText("Puntos: " + c.getSaldoPuntos());
+        } else {
+            ventaActiva.setIdCliente(null);
+            campoDni.setText("");
+            labelClienteNombre.setText("Sin cliente asociado");
+            labelClientePuntos.setText(" ");
+        }
+    }
+
+    /**
+     * Garantiza el cumplimiento de "DNI en cada venta": si no hay cliente, intenta
+     * resolver el DNI escrito; si aún no hay, ofrece ingresarlo o marcar la venta como
+     * cliente ocasional (sin puntos). Devuelve false si el cobro debe abortarse.
+     */
+    private boolean asegurarClienteParaCobro() {
+        if (clienteActual != null) return true;
+        if (!campoDni.getText().trim().isEmpty()) {
+            resolverCliente();
+            if (clienteActual != null) return true;
+        }
+        Object[] opciones = {"Ingresar DNI", "Cliente ocasional"};
+        int op = JOptionPane.showOptionDialog(this,
+            "La venta no tiene cliente.\nIngrese el DNI para acumular puntos, o continúe como cliente ocasional.",
+            "DNI del cliente", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, opciones, opciones[0]);
+        if (op == 1) {                 // Cliente ocasional → venta sin cliente
+            ventaActiva.setIdCliente(null);
+            return true;
+        }
+        campoDni.requestFocusInWindow(); // Ingresar DNI (o cerró el diálogo) → abortar
+        return false;
     }
 
     // ── Lógica de POS ───────────────────────────────────────────────────────
@@ -321,102 +416,48 @@ public class POSView extends JFrame {
     }
 
     private void abrirBusquedaManual() {
-        String texto = JOptionPane.showInputDialog(this,
-            "Ingrese parte del nombre del producto:", "Búsqueda manual", JOptionPane.PLAIN_MESSAGE);
-        if (texto == null || texto.isBlank()) return;
-        VentaController.ResultadoOperacion r = VentaController.buscarProductoManual(token, texto);
-        if (!r.fueExitoso()) { mostrarMensajeError(r.getMensaje()); return; }
-
-        @SuppressWarnings("unchecked")
-        List<Producto> lista = (List<Producto>) r.getDato();
-        String[] opciones = lista.stream()
-            .map(p -> p.getNombre() + "  (S/ " + p.getPrecioVenta() + "  Stock:" + p.getStock() + ")")
-            .toArray(String[]::new);
-        int sel = JOptionPane.showOptionDialog(this, "Seleccione el producto:", "Búsqueda manual",
-            JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, opciones, opciones[0]);
-        if (sel < 0) return;
-        Producto p = lista.get(sel);
-
-        String cantStr = JOptionPane.showInputDialog(this, "Cantidad de " + p.getNombre() + ":", "1");
-        if (cantStr == null) return;
-        try {
-            int cant = Integer.parseInt(cantStr.trim());
-            VentaController.ResultadoOperacion r2 = VentaController.agregarProductoManual(token, items, p.getId(), cant);
-            if (r2.fueExitoso()) { refrescarTabla(); mostrarMensajeExito(r2.getMensaje()); }
-            else mostrarMensajeError(r2.getMensaje());
-        } catch (NumberFormatException ex) {
-            mostrarMensajeError("Cantidad no válida.");
-        }
+        List<Producto> productos = VentaController.listarProductosActivos(token);
+        if (productos.isEmpty()) { mostrarMensajeError("No hay productos para buscar."); return; }
+        BusquedaProductoDialog d = new BusquedaProductoDialog(this, productos);
+        d.setVisible(true);
+        Producto p = d.getSeleccionado();
+        if (p == null) { campoEscaneo.requestFocusInWindow(); return; }
+        VentaController.ResultadoOperacion r = VentaController.agregarProductoManual(token, items, p.getId(), 1);
+        if (r.fueExitoso()) { refrescarTabla(); mostrarMensajeExito(r.getMensaje()); }
+        else mostrarMensajeError(r.getMensaje());
+        campoEscaneo.requestFocusInWindow();
     }
 
-    private void abrirDescuento() {
-        if (items.isEmpty()) { mostrarMensajeError("El ticket está vacío."); return; }
-        String val = JOptionPane.showInputDialog(this,
-            "Porcentaje de descuento (0-100).\nDejar en blanco para aplicar a todo el ticket:", "0");
-        if (val == null) return;
-        try {
-            double pct = Double.parseDouble(val.trim());
-            int[] indices = null;
-            int fila = tablaItems.getSelectedRow();
-            if (fila >= 0 && fila < items.size()) indices = new int[]{fila};
-            VentaController.ResultadoOperacion r = VentaController.aplicarDescuento(token, items, indices, pct);
-            if (r.fueExitoso()) { refrescarTabla(); mostrarMensajeExito(r.getMensaje()); }
-            else mostrarMensajeError(r.getMensaje());
-        } catch (NumberFormatException ex) {
-            mostrarMensajeError("Ingrese un número válido.");
-        }
-    }
-
-    private void abrirAnular() {
+    /** Borra los productos SELECCIONADOS (uno o varios). Sin selección, cancela la venta. */
+    private void borrarProductos() {
         if (items.isEmpty()) { mostrarMensajeError("El ticket ya está vacío."); return; }
-        int fila = tablaItems.getSelectedRow();
-        int[] indices = (fila >= 0 && fila < items.size()) ? new int[]{fila} : null;
-        String msg = (indices == null)
-            ? "¿Cancelar toda la venta actual?" : "¿Eliminar el ítem seleccionado?";
+        int[] filas = tablaItems.getSelectedRows();
+        if (filas.length == 0) {
+            int confirm = JOptionPane.showConfirmDialog(this,
+                "No hay productos seleccionados. ¿Cancelar toda la venta?",
+                "Cancelar venta", JOptionPane.YES_NO_OPTION);
+            if (confirm != JOptionPane.YES_OPTION) return;
+            VentaController.ResultadoOperacion r = VentaController.eliminarProductos(token, items, null);
+            if (r.fueExitoso()) {
+                ventaActiva = nuevaVenta();
+                setClienteActual(null);
+                refrescarTabla();
+                mostrarMensajeExito(r.getMensaje());
+            }
+            return;
+        }
+        String msg = filas.length == 1
+            ? "¿Borrar el producto seleccionado?"
+            : "¿Borrar los " + filas.length + " productos seleccionados?";
         int confirm = JOptionPane.showConfirmDialog(this, msg, "Confirmar", JOptionPane.YES_NO_OPTION);
         if (confirm != JOptionPane.YES_OPTION) return;
-        VentaController.ResultadoOperacion r = VentaController.eliminarProductos(token, items, indices);
-        if (r.fueExitoso()) {
-            if (indices == null) {
-                clienteActual = null;
-                ventaActiva = nuevaVenta();
-                labelClienteAsociado.setText("Sin cliente asociado");
-            }
-            refrescarTabla();
-            mostrarMensajeExito(r.getMensaje());
-        }
-    }
-
-    private void asociarCliente() {
-        String dni = JOptionPane.showInputDialog(this, "DNI del cliente (8 dígitos):", "Asociar cliente", JOptionPane.PLAIN_MESSAGE);
-        if (dni == null || dni.isBlank()) return;
-        ClienteController.ResultadoCliente rc = ClienteController.buscarPorDni(token, dni.trim());
-        if (rc.fueExitoso()) {
-            clienteActual = (Cliente) rc.getDato();
-            ventaActiva.setIdCliente(clienteActual.getId());
-            labelClienteAsociado.setText("Cliente: " + clienteActual.getNombresApellidos()
-                + "  |  Puntos: " + clienteActual.getSaldoPuntos());
-            mostrarMensajeExito("Cliente asociado: " + clienteActual.getNombresApellidos());
-        } else {
-            int op = JOptionPane.showConfirmDialog(this,
-                "Cliente no registrado. ¿Registrarlo ahora?", "Nuevo cliente", JOptionPane.YES_NO_OPTION);
-            if (op == JOptionPane.YES_OPTION) {
-                String nombre = JOptionPane.showInputDialog(this, "Nombre completo del cliente:");
-                if (nombre != null && !nombre.isBlank()) {
-                    ClienteController.ResultadoCliente rn = ClienteController.crear(token, dni.trim(), nombre.trim());
-                    if (rn.fueExitoso()) {
-                        clienteActual = (Cliente) rn.getDato();
-                        ventaActiva.setIdCliente(clienteActual.getId());
-                        labelClienteAsociado.setText("Cliente: " + clienteActual.getNombresApellidos());
-                        mostrarMensajeExito("Cliente registrado y asociado.");
-                    } else mostrarMensajeError(rn.getMensaje());
-                }
-            }
-        }
+        VentaController.ResultadoOperacion r = VentaController.eliminarProductos(token, items, filas);
+        if (r.fueExitoso()) { refrescarTabla(); mostrarMensajeExito(r.getMensaje()); }
     }
 
     private void cobrarEfectivo() {
         if (items.isEmpty()) { mostrarMensajeError("El ticket está vacío."); return; }
+        if (!asegurarClienteParaCobro()) return;
         BigDecimal total = VentaController.calcularTotal(items);
         String val = JOptionPane.showInputDialog(this,
             String.format("Total a cobrar: S/ %.2f\nMonto recibido del cliente:", total));
@@ -425,9 +466,7 @@ public class POSView extends JFrame {
             BigDecimal monto = new BigDecimal(val.trim().replace(",", "."));
             VentaController.ResultadoOperacion r = VentaController.cobrarEfectivo(token, ventaActiva, items, monto);
             if (r.fueExitoso()) {
-                Ticket ticket = (Ticket) r.getDato();
-                mostrarDialogoTicket(ticket, total, monto, monto.subtract(total));
-                reiniciarTicket();
+                emitirComprobante((Ticket) r.getDato());
             } else {
                 mostrarMensajeError(r.getMensaje());
             }
@@ -438,6 +477,7 @@ public class POSView extends JFrame {
 
     private void cobrarDigital() {
         if (items.isEmpty()) { mostrarMensajeError("El ticket está vacío."); return; }
+        if (!asegurarClienteParaCobro()) return;
         String[] opciones = {"Yape", "Plin"};
         int sel = JOptionPane.showOptionDialog(this,
             String.format("Total: S/ %.2f\nConfirme el método de pago digital:", VentaController.calcularTotal(items)),
@@ -446,11 +486,19 @@ public class POSView extends JFrame {
         String metodo = sel == 0 ? Venta.PAGO_YAPE : Venta.PAGO_PLIN;
         VentaController.ResultadoOperacion r = VentaController.cobrarDigital(token, ventaActiva, items, metodo);
         if (r.fueExitoso()) {
-            mostrarMensajeExito(r.getMensaje() + " — Ticket emitido.");
-            reiniciarTicket();
+            emitirComprobante((Ticket) r.getDato());
         } else {
             mostrarMensajeError(r.getMensaje());
         }
+    }
+
+    /** Muestra el comprobante de la venta recién cobrada y reinicia el ticket. */
+    private void emitirComprobante(Ticket ticket) {
+        List<ItemVenta> copia = new ArrayList<>(items);
+        Cliente cli = clienteActual;
+        Venta vendida = ventaActiva;
+        ComprobanteTicket.mostrar(this, ticket, vendida, cli, copia);
+        reiniciarTicket();
     }
 
     // ── Helpers de UI ───────────────────────────────────────────────────────
@@ -458,7 +506,9 @@ public class POSView extends JFrame {
         modeloTabla.setRowCount(0);
         for (int i = 0; i < items.size(); i++) {
             ItemVenta it = items.get(i);
+            BigDecimal bruto = it.getPrecioUnitario().multiply(BigDecimal.valueOf(it.getCantidad()));
             BigDecimal sub = VentaController.subtotal(it);
+            BigDecimal descMonto = bruto.subtract(sub);
             modeloTabla.addRow(new Object[]{
                 i + 1,
                 it.getNombreProducto(),
@@ -466,13 +516,14 @@ public class POSView extends JFrame {
                 String.format("S/ %.2f", it.getPrecioUnitario()),
                 it.getDescuento().compareTo(BigDecimal.ZERO) == 0
                     ? "—" : it.getDescuento().toPlainString() + "%",
+                descMonto.signum() == 0 ? "—" : String.format("S/ %.2f", descMonto),
                 String.format("S/ %.2f", sub)
             });
         }
         BigDecimal total = VentaController.calcularTotal(items);
         labelTotal.setText(String.format("S/ %.2f", total));
 
-        // Informar ahorro si hay algún descuento
+        // Informar ahorro si hay algún descuento (promos/canje en fases siguientes)
         boolean hayDescuento = items.stream().anyMatch(i -> i.getDescuento().compareTo(BigDecimal.ZERO) > 0);
         if (hayDescuento) {
             BigDecimal bruto = items.stream()
@@ -507,18 +558,10 @@ public class POSView extends JFrame {
         }
     }
 
-    private void mostrarDialogoTicket(Ticket ticket, BigDecimal total, BigDecimal pagado, BigDecimal vuelto) {
-        String msg = String.format(
-            "Ticket: %s\n\nTotal cobrado: S/ %.2f\nMonto pagado:  S/ %.2f\nVuelto:        S/ %.2f",
-            ticket.getCorrelativo(), total, pagado, vuelto);
-        JOptionPane.showMessageDialog(this, msg, "Cobro exitoso", JOptionPane.INFORMATION_MESSAGE);
-    }
-
     private void reiniciarTicket() {
         items.clear();
-        clienteActual = null;
         ventaActiva = nuevaVenta();
-        labelClienteAsociado.setText("Sin cliente asociado");
+        setClienteActual(null);
         refrescarTabla();
         mostrarMensajeExito("Listo para la siguiente venta.");
         campoEscaneo.requestFocusInWindow();
@@ -557,7 +600,7 @@ public class POSView extends JFrame {
         tablaItems.getTableHeader().setForeground(GalaxTheme.TEXTO_SECUNDARIO);
         tablaItems.getTableHeader().setReorderingAllowed(false);
         // Anchos de columna
-        int[] anchos = {40, 200, 60, 90, 70, 90};
+        int[] anchos = {36, 175, 55, 80, 60, 95, 85};
         for (int i = 0; i < anchos.length; i++)
             tablaItems.getColumnModel().getColumn(i).setPreferredWidth(anchos[i]);
     }
@@ -595,8 +638,8 @@ public class POSView extends JFrame {
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_F2, 0), "digital");
         am.put("digital", new AbstractAction() { @Override public void actionPerformed(ActionEvent e) { cobrarDigital(); } });
 
-        im.put(KeyStroke.getKeyStroke(KeyEvent.VK_F3, 0), "anular");
-        am.put("anular", new AbstractAction() { @Override public void actionPerformed(ActionEvent e) { abrirAnular(); } });
+        im.put(KeyStroke.getKeyStroke(KeyEvent.VK_F3, 0), "borrar");
+        am.put("borrar", new AbstractAction() { @Override public void actionPerformed(ActionEvent e) { borrarProductos(); } });
 
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_F4, 0), "buscar");
         am.put("buscar", new AbstractAction() { @Override public void actionPerformed(ActionEvent e) { abrirBusquedaManual(); } });
@@ -604,9 +647,6 @@ public class POSView extends JFrame {
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_F5, 0), "foco");
         am.put("foco", new AbstractAction() { @Override public void actionPerformed(ActionEvent e) {
             campoEscaneo.requestFocusInWindow(); campoEscaneo.selectAll(); } });
-
-        im.put(KeyStroke.getKeyStroke(KeyEvent.VK_F6, 0), "descuento");
-        am.put("descuento", new AbstractAction() { @Override public void actionPerformed(ActionEvent e) { abrirDescuento(); } });
 
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_F9, 0), "efectivo");
         am.put("efectivo", new AbstractAction() { @Override public void actionPerformed(ActionEvent e) { cobrarEfectivo(); } });

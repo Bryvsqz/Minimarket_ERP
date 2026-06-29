@@ -6,16 +6,15 @@ import galax.util.GalaxTheme;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
-import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.awt.event.KeyEvent;
 import java.math.BigDecimal;
 import java.time.format.DateTimeFormatter;
-import java.util.List;
 
 /**
  * CierreCajaView (ERP) — arqueo y cierre de caja reconectado a PostgreSQL.
- * Porta la lógica del TPS CierreCajaView usando CajaController ERP.
+ * La ejecuta el cajero desde el POS (M1-POS): solo arqueo + cierre, SIN historial
+ * (la consulta histórica de cierres se reubica en Finanzas para Admin/Gerente).
  * Atajos: F5 actualizar, F9 cerrar caja, Esc cerrar ventana.
  */
 public class CierreCajaView extends JFrame {
@@ -34,7 +33,6 @@ public class CierreCajaView extends JFrame {
     private JTextField campoEfectivo;
     private JTextArea areaObservaciones;
     private JLabel labelMensaje;
-    private DefaultTableModel modeloHistorico;
 
     private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
 
@@ -43,19 +41,18 @@ public class CierreCajaView extends JFrame {
 
         setTitle("GALAX ERP — Cierre de Caja");
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
-        setSize(1100, 680);
-        setMinimumSize(new Dimension(960, 580));
+        setSize(560, 660);
+        setMinimumSize(new Dimension(520, 560));
         setLocationRelativeTo(null);
         getContentPane().setBackground(GalaxTheme.FONDO_PRINCIPAL);
         setLayout(new BorderLayout());
 
         add(construirEncabezado(), BorderLayout.NORTH);
 
-        JPanel cuerpo = new JPanel(new GridLayout(1, 2, 20, 0));
+        JPanel cuerpo = new JPanel(new BorderLayout());
         cuerpo.setBackground(GalaxTheme.FONDO_PRINCIPAL);
         cuerpo.setBorder(new EmptyBorder(20, 24, 20, 24));
-        cuerpo.add(construirPanelArqueo());
-        cuerpo.add(construirPanelHistorico());
+        cuerpo.add(construirPanelArqueo(), BorderLayout.CENTER);
         add(cuerpo, BorderLayout.CENTER);
 
         labelMensaje = new JLabel("  F5 Actualizar  ·  F9 Cerrar Caja");
@@ -70,7 +67,6 @@ public class CierreCajaView extends JFrame {
 
         registrarAtajos();
         cargarResumen();
-        cargarHistorico();
     }
 
     private JPanel construirEncabezado() {
@@ -157,36 +153,6 @@ public class CierreCajaView extends JFrame {
         return p;
     }
 
-    private JPanel construirPanelHistorico() {
-        JPanel p = new JPanel(new BorderLayout(0, 10));
-        p.setBackground(GalaxTheme.FONDO_PANEL);
-        p.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(GalaxTheme.BORDE, 1, true),
-            new EmptyBorder(16, 18, 16, 18)));
-
-        JLabel tit = new JLabel("Historial de cierres");
-        tit.setFont(GalaxTheme.FUENTE_SUBTITULO);
-        tit.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
-        p.add(tit, BorderLayout.NORTH);
-
-        modeloHistorico = new DefaultTableModel(
-            new Object[]{"ID", "Apertura", "Cierre", "Neto Efec.", "Neto Dig.", "Ventas", "Estado"}, 0) {
-            @Override public boolean isCellEditable(int r, int c) { return false; }
-        };
-        JTable tabla = new JTable(modeloHistorico);
-        tabla.setFont(GalaxTheme.FUENTE_BODY);
-        tabla.setRowHeight(30);
-        tabla.setBackground(GalaxTheme.FONDO_PANEL);
-        tabla.getTableHeader().setBackground(GalaxTheme.FONDO_ALTERNO);
-        tabla.getTableHeader().setFont(GalaxTheme.FUENTE_CAPTION);
-        p.add(new JScrollPane(tabla), BorderLayout.CENTER);
-
-        JButton btnRefrescar = GalaxTheme.botonSecundario("F5  Actualizar");
-        btnRefrescar.addActionListener(e -> { cargarResumen(); cargarHistorico(); });
-        p.add(btnRefrescar, BorderLayout.SOUTH);
-        return p;
-    }
-
     private void cargarResumen() {
         turnoActivo = CajaController.obtenerTurnoAbierto(token);
         if (turnoActivo == null) {
@@ -206,22 +172,6 @@ public class CierreCajaView extends JFrame {
         lblReembolsosDig.setText(String.format("S/ %.2f", r.totalReembolsosDigital));
         lblNetoEfectivo.setText(String.format("S/ %.2f", r.netoEfectivo));
         lblTotalGeneral.setText(String.format("S/ %.2f", r.netoGeneral));
-    }
-
-    private void cargarHistorico() {
-        modeloHistorico.setRowCount(0);
-        List<Turno> lista = CajaController.listarHistorico(token);
-        for (Turno t : lista) {
-            modeloHistorico.addRow(new Object[]{
-                t.getId(),
-                t.getFechaApertura().format(FMT),
-                t.getFechaCierre() != null ? t.getFechaCierre().format(FMT) : "—",
-                t.getTotalEfectivoCalc() != null ? String.format("S/ %.2f", t.getTotalEfectivoCalc()) : "—",
-                t.getTotalDigitalCalc() != null ? String.format("S/ %.2f", t.getTotalDigitalCalc()) : "—",
-                t.getNumVentas(),
-                t.getEstado()
-            });
-        }
     }
 
     private void ejecutarCierre() {
@@ -253,7 +203,6 @@ public class CierreCajaView extends JFrame {
             labelMensaje.setText("  ✓  " + r.getMensaje());
             labelMensaje.setForeground(new Color(0x2E7D32));
             cargarResumen();
-            cargarHistorico();
         } else {
             labelMensaje.setText("  ✗  " + r.getMensaje());
             labelMensaje.setForeground(new Color(0xC62828));
@@ -266,7 +215,7 @@ public class CierreCajaView extends JFrame {
         ActionMap am = rp.getActionMap();
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_F5, 0), "refrescar");
         am.put("refrescar", new AbstractAction() {
-            @Override public void actionPerformed(java.awt.event.ActionEvent e) { cargarResumen(); cargarHistorico(); }
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) { cargarResumen(); }
         });
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_F9, 0), "cerrar");
         am.put("cerrar", new AbstractAction() {

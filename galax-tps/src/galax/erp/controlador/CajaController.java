@@ -134,10 +134,11 @@ public class CajaController {
 
     // ── HU-14 — Cerrar caja ─────────────────────────────────────────────────
     public static ResultadoCaja cerrarCaja(String token, BigDecimal efectivoContado, String observaciones) {
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR)
-                && !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
+        // El cierre de caja lo ejecuta quien opera la caja (el cajero) desde el POS;
+        // administrador y gerente también pueden. Basta con una sesión válida (M1-POS).
+        if (!GestorSesion.esValido(token))
             return new ResultadoCaja(ResultadoCaja.Estado.NO_AUTORIZADO,
-                "Se requiere rol Administrador o Gerente.", null);
+                "Sesión no válida.", null);
         if (efectivoContado == null || efectivoContado.signum() < 0)
             return new ResultadoCaja(ResultadoCaja.Estado.DATO_INVALIDO,
                 "El efectivo contado no puede ser negativo.", null);
