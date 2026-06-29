@@ -3,6 +3,7 @@ package galax.erp.vista;
 import galax.erp.controlador.CajaController;
 import galax.erp.controlador.ClienteController;
 import galax.erp.controlador.DevolucionController;
+import galax.erp.controlador.FidelizacionController;
 import galax.erp.controlador.VentaController;
 import galax.erp.dominio.*;
 import galax.erp.seguridad.GestorSesion;
@@ -22,16 +23,14 @@ import java.util.List;
  * POSView (ERP) — Punto de venta del cajero reconectado a PostgreSQL.
  *
  * Cambios respecto al TPS / versión previa (M1-POS):
- *   - Usa ERP VentaController (BigDecimal, cobro ACID en un solo commit).
- *   - Gestiona List<ItemVenta> en memoria; Venta es solo la cabecera.
- *   - Panel CLIENTE fijo arriba: campo de DNI (Enter) que muestra nombre y puntos
- *     (reemplaza el antiguo botón "Asociar cliente"). El cobro exige DNI o permite
- *     marcar la venta como "cliente ocasional" (sin puntos).
- *   - Tabla con columna "Cant. desc. (S/)"; selección MÚLTIPLE para "Borrar producto".
- *   - Búsqueda manual EN VIVO (BusquedaProductoDialog).
- *   - Tras el cobro se muestra el COMPROBANTE (ComprobanteTicket), no un popup resumen.
- *   - Se retiró el descuento manual del cajero: los descuentos vienen de promociones
- *     automáticas (RF-VEN-02) o del canje de puntos (RF-VEN-01).
+ *   - Cobro ACID (BigDecimal) vía VentaController; Venta es solo la cabecera.
+ *   - Panel CLIENTE fijo arriba: campo DNI (Enter) con nombre y puntos; el cobro
+ *     exige DNI o permite marcar la venta como "cliente ocasional" (sin puntos).
+ *   - Fidelización (RF-VEN-01): F7 canjea puntos como descuento; al cobrar, los
+ *     puntos se acumulan automáticamente (lo resuelve VentaController).
+ *   - Tabla con columna "Cant. desc."; selección MÚLTIPLE para "Borrar producto".
+ *   - Búsqueda manual EN VIVO; comprobante (ComprobanteTicket) tras el cobro.
+ *   - Sin descuento manual del cajero: los descuentos vienen de promos o canje.
  */
 public class POSView extends JFrame {
 
@@ -54,6 +53,10 @@ public class POSView extends JFrame {
     private JLabel labelClienteNombre;
     private JLabel labelClientePuntos;
     private Cliente clienteActual = null;
+
+    // Canje de puntos pendiente de aplicar al cobro (RF-VEN-01)
+    private int puntosCanjeados = 0;
+    private BigDecimal descuentoPuntos = BigDecimal.ZERO;
 
     private static final DateTimeFormatter FMT_HORA = DateTimeFormatter.ofPattern("HH:mm:ss");
 
@@ -258,6 +261,10 @@ public class POSView extends JFrame {
         labelClientePuntos.setForeground(GalaxTheme.ACENTO_DORADO);
         labelClientePuntos.setAlignmentX(Component.LEFT_ALIGNMENT);
         panel.add(labelClientePuntos);
+        panel.add(Box.createRigidArea(new Dimension(0, 8)));
+        JButton btnCanjear = botonAccion("F7  Canjear puntos");
+        btnCanjear.addActionListener(e -> abrirCanje());
+        panel.add(btnCanjear);
 
         panel.add(Box.createRigidArea(new Dimension(0, 20)));
 
@@ -333,7 +340,7 @@ public class POSView extends JFrame {
         return scroll;
     }
 
-    // ── Cliente ─────────────────────────────────────────────────────────────
+    // ── Cliente y fidelización ──────────────────────────────────────────────
     /** Resuelve el DNI escrito: asocia al cliente (con puntos) u ofrece registrarlo. */
     private void resolverCliente() {
         String dni = campoDni.getText().trim();
@@ -358,12 +365,15 @@ public class POSView extends JFrame {
                 }
             }
         }
+        refrescarTabla();
         campoEscaneo.requestFocusInWindow();
     }
 
-    /** Fija (o limpia, con null) el cliente de la venta y refresca el panel CLIENTE. */
+    /** Fija (o limpia, con null) el cliente de la venta; reinicia el canje pendiente. */
     private void setClienteActual(Cliente c) {
         clienteActual = c;
+        puntosCanjeados = 0;
+        descuentoPuntos = BigDecimal.ZERO;
         if (c != null) {
             ventaActiva.setIdCliente(c.getId());
             campoDni.setText(c.getDni() != null ? c.getDni() : "");
@@ -377,10 +387,32 @@ public class POSView extends JFrame {
         }
     }
 
+    /** Abre el canje de puntos (F7): valida cliente, saldo mínimo y ticket no vacío. */
+    private void abrirCanje() {
+        if (clienteActual == null) { mostrarMensajeError("Asocie un cliente (DNI) para canjear puntos."); return; }
+        if (items.isEmpty()) { mostrarMensajeError("El ticket está vacío."); return; }
+        FidelizacionController.Config cfg = FidelizacionController.obtener(token);
+        if (clienteActual.getSaldoPuntos() < cfg.canjeMinimo) {
+            mostrarMensajeError("Saldo insuficiente para canjear (mínimo " + cfg.canjeMinimo + " pts).");
+            return;
+        }
+        BigDecimal totalBruto = VentaController.calcularTotal(items);
+        CanjePuntosDialog d = new CanjePuntosDialog(this, clienteActual, totalBruto, cfg);
+        d.setVisible(true);
+        if (d.seAplico()) {
+            puntosCanjeados = d.getPuntosCanjeados();
+            descuentoPuntos = d.getDescuento();
+            refrescarTabla();
+            mostrarMensajeExito(String.format("Canje aplicado: -S/ %.2f (%d pts).",
+                descuentoPuntos, puntosCanjeados));
+        }
+        campoEscaneo.requestFocusInWindow();
+    }
+
     /**
-     * Garantiza el cumplimiento de "DNI en cada venta": si no hay cliente, intenta
-     * resolver el DNI escrito; si aún no hay, ofrece ingresarlo o marcar la venta como
-     * cliente ocasional (sin puntos). Devuelve false si el cobro debe abortarse.
+     * Garantiza "DNI en cada venta": si no hay cliente, intenta resolver el DNI escrito;
+     * si aún no hay, ofrece ingresarlo o marcar la venta como cliente ocasional (sin
+     * puntos). Devuelve false si el cobro debe abortarse.
      */
     private boolean asegurarClienteParaCobro() {
         if (clienteActual != null) return true;
@@ -458,15 +490,16 @@ public class POSView extends JFrame {
     private void cobrarEfectivo() {
         if (items.isEmpty()) { mostrarMensajeError("El ticket está vacío."); return; }
         if (!asegurarClienteParaCobro()) return;
-        BigDecimal total = VentaController.calcularTotal(items);
+        BigDecimal total = VentaController.calcularTotal(items).subtract(descuentoPuntos).max(BigDecimal.ZERO);
         String val = JOptionPane.showInputDialog(this,
             String.format("Total a cobrar: S/ %.2f\nMonto recibido del cliente:", total));
         if (val == null) return;
         try {
             BigDecimal monto = new BigDecimal(val.trim().replace(",", "."));
-            VentaController.ResultadoOperacion r = VentaController.cobrarEfectivo(token, ventaActiva, items, monto);
+            VentaController.ResultadoOperacion r = VentaController.cobrarEfectivo(
+                token, ventaActiva, items, monto, puntosCanjeados, descuentoPuntos);
             if (r.fueExitoso()) {
-                emitirComprobante((Ticket) r.getDato());
+                emitirComprobante((VentaController.ResultadoCobro) r.getDato());
             } else {
                 mostrarMensajeError(r.getMensaje());
             }
@@ -478,26 +511,30 @@ public class POSView extends JFrame {
     private void cobrarDigital() {
         if (items.isEmpty()) { mostrarMensajeError("El ticket está vacío."); return; }
         if (!asegurarClienteParaCobro()) return;
+        BigDecimal total = VentaController.calcularTotal(items).subtract(descuentoPuntos).max(BigDecimal.ZERO);
         String[] opciones = {"Yape", "Plin"};
         int sel = JOptionPane.showOptionDialog(this,
-            String.format("Total: S/ %.2f\nConfirme el método de pago digital:", VentaController.calcularTotal(items)),
+            String.format("Total: S/ %.2f\nConfirme el método de pago digital:", total),
             "Pago digital", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, opciones, opciones[0]);
         if (sel < 0) return;
         String metodo = sel == 0 ? Venta.PAGO_YAPE : Venta.PAGO_PLIN;
-        VentaController.ResultadoOperacion r = VentaController.cobrarDigital(token, ventaActiva, items, metodo);
+        VentaController.ResultadoOperacion r = VentaController.cobrarDigital(
+            token, ventaActiva, items, metodo, puntosCanjeados, descuentoPuntos);
         if (r.fueExitoso()) {
-            emitirComprobante((Ticket) r.getDato());
+            emitirComprobante((VentaController.ResultadoCobro) r.getDato());
         } else {
             mostrarMensajeError(r.getMensaje());
         }
     }
 
-    /** Muestra el comprobante de la venta recién cobrada y reinicia el ticket. */
-    private void emitirComprobante(Ticket ticket) {
+    /** Muestra el comprobante (con fidelización si hubo cliente) y reinicia el ticket. */
+    private void emitirComprobante(VentaController.ResultadoCobro rc) {
         List<ItemVenta> copia = new ArrayList<>(items);
         Cliente cli = clienteActual;
         Venta vendida = ventaActiva;
-        ComprobanteTicket.mostrar(this, ticket, vendida, cli, copia);
+        ComprobanteTicket.Puntos pts = (cli == null) ? null
+            : new ComprobanteTicket.Puntos(rc.puntosGanados, rc.puntosCanjeados, rc.descuentoCanje, rc.saldoFinal);
+        ComprobanteTicket.mostrar(this, rc.ticket, vendida, cli, copia, pts);
         reiniciarTicket();
     }
 
@@ -520,17 +557,25 @@ public class POSView extends JFrame {
                 String.format("S/ %.2f", sub)
             });
         }
-        BigDecimal total = VentaController.calcularTotal(items);
+        BigDecimal totalItems = VentaController.calcularTotal(items);
+        // Si el canje quedó por encima del total (por cambios del ticket), se cancela.
+        if (descuentoPuntos.signum() > 0 && descuentoPuntos.compareTo(totalItems) > 0) {
+            descuentoPuntos = BigDecimal.ZERO;
+            puntosCanjeados = 0;
+            mostrarMensajeError("El canje superaba el nuevo total: se canceló.");
+        }
+        BigDecimal total = totalItems.subtract(descuentoPuntos).max(BigDecimal.ZERO);
         labelTotal.setText(String.format("S/ %.2f", total));
 
-        // Informar ahorro si hay algún descuento (promos/canje en fases siguientes)
-        boolean hayDescuento = items.stream().anyMatch(i -> i.getDescuento().compareTo(BigDecimal.ZERO) > 0);
-        if (hayDescuento) {
-            BigDecimal bruto = items.stream()
-                .map(i -> i.getPrecioUnitario().multiply(BigDecimal.valueOf(i.getCantidad())))
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-            BigDecimal ahorro = bruto.subtract(total);
-            labelDescuento.setText(String.format("Ahorro total: S/ %.2f", ahorro));
+        // Nota de ahorro (descuentos por línea/promo + canje de puntos)
+        BigDecimal brutoSinDesc = items.stream()
+            .map(i -> i.getPrecioUnitario().multiply(BigDecimal.valueOf(i.getCantidad())))
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal ahorro = brutoSinDesc.subtract(total);
+        if (ahorro.signum() > 0) {
+            String txt = String.format("Ahorro total: S/ %.2f", ahorro);
+            if (descuentoPuntos.signum() > 0) txt += String.format("  (canje -S/ %.2f)", descuentoPuntos);
+            labelDescuento.setText(txt);
             labelDescuento.setForeground(new Color(0x2E7D32));
         } else {
             labelDescuento.setText("Sin descuentos aplicados");
@@ -547,7 +592,6 @@ public class POSView extends JFrame {
                 mostrarMensajeExito(r.getMensaje());
             } else {
                 mostrarMensajeError(r.getMensaje());
-                // Revertir a la cantidad anterior en la tabla
                 if (fila < items.size())
                     modeloTabla.setValueAt(items.get(fila).getCantidad(), fila, 2);
             }
@@ -561,6 +605,8 @@ public class POSView extends JFrame {
     private void reiniciarTicket() {
         items.clear();
         ventaActiva = nuevaVenta();
+        puntosCanjeados = 0;
+        descuentoPuntos = BigDecimal.ZERO;
         setClienteActual(null);
         refrescarTabla();
         mostrarMensajeExito("Listo para la siguiente venta.");
@@ -599,7 +645,6 @@ public class POSView extends JFrame {
         tablaItems.getTableHeader().setBackground(GalaxTheme.FONDO_ALTERNO);
         tablaItems.getTableHeader().setForeground(GalaxTheme.TEXTO_SECUNDARIO);
         tablaItems.getTableHeader().setReorderingAllowed(false);
-        // Anchos de columna
         int[] anchos = {36, 175, 55, 80, 60, 95, 85};
         for (int i = 0; i < anchos.length; i++)
             tablaItems.getColumnModel().getColumn(i).setPreferredWidth(anchos[i]);
@@ -647,6 +692,9 @@ public class POSView extends JFrame {
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_F5, 0), "foco");
         am.put("foco", new AbstractAction() { @Override public void actionPerformed(ActionEvent e) {
             campoEscaneo.requestFocusInWindow(); campoEscaneo.selectAll(); } });
+
+        im.put(KeyStroke.getKeyStroke(KeyEvent.VK_F7, 0), "canje");
+        am.put("canje", new AbstractAction() { @Override public void actionPerformed(ActionEvent e) { abrirCanje(); } });
 
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_F9, 0), "efectivo");
         am.put("efectivo", new AbstractAction() { @Override public void actionPerformed(ActionEvent e) { cobrarEfectivo(); } });

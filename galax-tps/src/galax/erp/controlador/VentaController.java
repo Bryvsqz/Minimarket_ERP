@@ -52,6 +52,9 @@ public class VentaController {
     private static final TicketDAO    ticketDAO    = new TicketDAO();
     private static final TurnoDAO     turnoDAO     = new TurnoDAO();
     private static final MovimientoStockDAO movDAO = new MovimientoStockDAO();
+    private static final ParametroDAO        parametroDAO = new ParametroDAO();
+    private static final ClienteDAO          clienteDAO   = new ClienteDAO();
+    private static final MovimientoPuntosDAO movPuntosDAO = new MovimientoPuntosDAO();
 
     // ====================================================================
     //   Helpers de cálculo (sin BD — operan solo en memoria)
@@ -226,29 +229,38 @@ public class VentaController {
     // ====================================================================
     //   HU-05/06/07 — Cobro (ACID completo)
     // ====================================================================
-    public static ResultadoOperacion cobrarEfectivo(String token, Venta venta,
-                                                     List<ItemVenta> items, BigDecimal montoRecibido) {
+    public static ResultadoOperacion cobrarEfectivo(String token, Venta venta, List<ItemVenta> items,
+                                                     BigDecimal montoRecibido,
+                                                     int puntosCanje, BigDecimal descuentoCanje) {
         if (!GestorSesion.esValido(token))
             return new ResultadoOperacion(ResultadoOperacion.Estado.NO_AUTORIZADO, "Sesión no válida.", null);
         if (items.isEmpty())
             return new ResultadoOperacion(ResultadoOperacion.Estado.DATO_INVALIDO, "Ticket vacío.", null);
-        if (montoRecibido == null || montoRecibido.signum() <= 0)
+
+        BigDecimal desc = normalizarCanje(descuentoCanje);
+        BigDecimal bruto = calcularTotal(items);
+        if (desc.compareTo(bruto) > 0)
             return new ResultadoOperacion(ResultadoOperacion.Estado.DATO_INVALIDO,
-                "El monto recibido debe ser > 0.", null);
-        BigDecimal total = calcularTotal(items);
-        if (montoRecibido.compareTo(total) < 0)
+                "El canje de puntos no puede superar el total del ticket.", null);
+        BigDecimal total = bruto.subtract(desc);
+
+        if (montoRecibido == null || montoRecibido.signum() < 0)
+            return new ResultadoOperacion(ResultadoOperacion.Estado.DATO_INVALIDO,
+                "El monto recibido no es válido.", null);
+        if (total.signum() > 0 && montoRecibido.compareTo(total) < 0)
             return new ResultadoOperacion(ResultadoOperacion.Estado.DATO_INVALIDO,
                 String.format("Monto insuficiente. Faltan S/ %.2f.", total.subtract(montoRecibido)), null);
 
-        BigDecimal vuelto = montoRecibido.subtract(total).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal vuelto = montoRecibido.subtract(total).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
         venta.setMetodoPago(Venta.PAGO_EFECTIVO);
         venta.setTotal(total);
         return finalizarCobro(venta, items, montoRecibido, vuelto,
-            GestorSesion.getUsuario(token));
+            GestorSesion.getUsuario(token), puntosCanje, desc);
     }
 
-    public static ResultadoOperacion cobrarDigital(String token, Venta venta,
-                                                    List<ItemVenta> items, String metodo) {
+    public static ResultadoOperacion cobrarDigital(String token, Venta venta, List<ItemVenta> items,
+                                                    String metodo,
+                                                    int puntosCanje, BigDecimal descuentoCanje) {
         if (!GestorSesion.esValido(token))
             return new ResultadoOperacion(ResultadoOperacion.Estado.NO_AUTORIZADO, "Sesión no válida.", null);
         if (items.isEmpty())
@@ -257,17 +269,39 @@ public class VentaController {
         if (!m.equals(Venta.PAGO_YAPE) && !m.equals(Venta.PAGO_PLIN))
             return new ResultadoOperacion(ResultadoOperacion.Estado.DATO_INVALIDO, "Método de pago inválido.", null);
 
-        BigDecimal total = calcularTotal(items);
+        BigDecimal desc = normalizarCanje(descuentoCanje);
+        BigDecimal bruto = calcularTotal(items);
+        if (desc.compareTo(bruto) > 0)
+            return new ResultadoOperacion(ResultadoOperacion.Estado.DATO_INVALIDO,
+                "El canje de puntos no puede superar el total del ticket.", null);
+        BigDecimal total = bruto.subtract(desc);
+
         venta.setMetodoPago(m);
         venta.setTotal(total);
         return finalizarCobro(venta, items, total, BigDecimal.ZERO,
-            GestorSesion.getUsuario(token));
+            GestorSesion.getUsuario(token), puntosCanje, desc);
+    }
+
+    /** Datos del cobro para construir el comprobante: ticket + fidelización (RF-VEN-01). */
+    public static class ResultadoCobro {
+        public final Ticket ticket;
+        public final int puntosGanados;
+        public final int puntosCanjeados;
+        public final BigDecimal descuentoCanje;
+        public final int saldoFinal;
+        public ResultadoCobro(Ticket ticket, int puntosGanados, int puntosCanjeados,
+                              BigDecimal descuentoCanje, int saldoFinal) {
+            this.ticket = ticket; this.puntosGanados = puntosGanados;
+            this.puntosCanjeados = puntosCanjeados; this.descuentoCanje = descuentoCanje;
+            this.saldoFinal = saldoFinal;
+        }
     }
 
     // ── Núcleo transaccional del cobro ──────────────────────────────────────
     private static ResultadoOperacion finalizarCobro(Venta venta, List<ItemVenta> items,
                                                       BigDecimal montoPagado, BigDecimal vuelto,
-                                                      Usuario cajero) {
+                                                      Usuario cajero,
+                                                      int puntosCanje, BigDecimal descuentoCanje) {
         try {
             return BaseDAO.enTransaccion(conn -> {
                 // 1. Asegurar turno activo
@@ -320,15 +354,60 @@ public class VentaController {
                 ticket.setImpreso(true);
                 ticketDAO.crearConIdGenerado(conn, ticket);
 
+                // 6. Fidelización (RF-VEN-01) — solo si la venta tiene cliente:
+                //    primero se descuenta el canje (ya reflejado en el total) y luego
+                //    se acumulan puntos sobre el total efectivamente cobrado.
+                int puntosGanados = 0, saldoFinal = 0;
+                Integer idCliente = venta.getIdCliente();
+                if (idCliente != null) {
+                    if (puntosCanje > 0 && descuentoCanje != null && descuentoCanje.signum() > 0) {
+                        clienteDAO.actualizarPuntos(conn, idCliente, -puntosCanje);
+                        MovimientoPuntos mc = new MovimientoPuntos();
+                        mc.setIdCliente(idCliente);
+                        mc.setTipo(MovimientoPuntos.CANJE);
+                        mc.setPuntos(puntosCanje);
+                        mc.setEquivalenteSoles(descuentoCanje);
+                        mc.setIdVenta(idVenta);
+                        movPuntosDAO.crear(conn, mc);
+                    }
+                    BigDecimal tasa = leerTasaPuntos(conn);
+                    puntosGanados = venta.getTotal().multiply(tasa).setScale(0, RoundingMode.DOWN).intValue();
+                    if (puntosGanados > 0) {
+                        clienteDAO.actualizarPuntos(conn, idCliente, puntosGanados);
+                        MovimientoPuntos ma = new MovimientoPuntos();
+                        ma.setIdCliente(idCliente);
+                        ma.setTipo(MovimientoPuntos.ACUMULA);
+                        ma.setPuntos(puntosGanados);
+                        ma.setIdVenta(idVenta);
+                        movPuntosDAO.crear(conn, ma);
+                    }
+                    saldoFinal = movPuntosDAO.saldoDe(conn, idCliente);
+                }
+
+                ResultadoCobro datos = new ResultadoCobro(ticket, puntosGanados,
+                    puntosCanje, descuentoCanje == null ? BigDecimal.ZERO : descuentoCanje, saldoFinal);
                 return new ResultadoOperacion(ResultadoOperacion.Estado.EXITO,
                     String.format("Cobro exitoso. Total: S/ %.2f — Vuelto: S/ %.2f",
-                        venta.getTotal(), vuelto), ticket);
+                        venta.getTotal(), vuelto), datos);
             });
         } catch (Exception e) {
             System.err.println("[VentaController] Error en cobro: " + e.getMessage());
             return new ResultadoOperacion(ResultadoOperacion.Estado.ERROR_SISTEMA,
                 "Error al procesar el cobro. La venta NO fue guardada.", null);
         }
+    }
+
+    /** El canje nunca es negativo; null se trata como 0. */
+    private static BigDecimal normalizarCanje(BigDecimal desc) {
+        if (desc == null || desc.signum() < 0) return BigDecimal.ZERO;
+        return desc.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /** Tasa de acumulación (puntos por sol); 1.0 si el parámetro falta o es inválido. */
+    private static BigDecimal leerTasaPuntos(java.sql.Connection conn) throws java.sql.SQLException {
+        String v = parametroDAO.buscarValor(conn, FidelizacionController.K_PUNTOS_POR_SOL);
+        try { return (v == null) ? BigDecimal.ONE : new BigDecimal(v.trim()); }
+        catch (NumberFormatException e) { return BigDecimal.ONE; }
     }
 
     // ── Helpers internos ────────────────────────────────────────────────────

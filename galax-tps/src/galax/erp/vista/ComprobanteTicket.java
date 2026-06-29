@@ -18,9 +18,9 @@ import java.util.List;
  * ComprobanteTicket (ERP) — render e impresión del comprobante de venta (recibo).
  *
  * Fuente ÚNICA del recibo: la usa el POS al cerrar un cobro (reemplaza el antiguo
- * popup "Cobro exitoso") y la reimpresión de tickets. El recibo incluye el DNI del
- * cliente y, por línea, el descuento aplicado (monto "cantidad descontada"); al pie
- * resume el descuento total. Los puntos de fidelización se añaden en la Fase 2.
+ * popup "Cobro exitoso") y la reimpresión de tickets. Incluye el DNI del cliente,
+ * el descuento por línea (cantidad descontada), el canje de puntos a nivel venta y,
+ * cuando hay cliente, el bloque de fidelización (puntos ganados/canjeados y saldo).
  */
 public final class ComprobanteTicket {
 
@@ -29,8 +29,24 @@ public final class ComprobanteTicket {
 
     private ComprobanteTicket() { /* utilidad estática */ }
 
-    /** Construye el texto monoespaciado del recibo. cliente puede ser null (ocasional). */
+    /** Datos de fidelización de la venta para el recibo (null si no aplica). */
+    public static final class Puntos {
+        public final int ganados, canjeados, saldoFinal;
+        public final BigDecimal descuentoCanje;
+        public Puntos(int ganados, int canjeados, BigDecimal descuentoCanje, int saldoFinal) {
+            this.ganados = ganados; this.canjeados = canjeados;
+            this.descuentoCanje = descuentoCanje == null ? BigDecimal.ZERO : descuentoCanje;
+            this.saldoFinal = saldoFinal;
+        }
+        boolean hayAlgo() { return ganados > 0 || canjeados > 0 || descuentoCanje.signum() > 0; }
+    }
+
     public static String render(Ticket t, Venta v, Cliente cliente, List<ItemVenta> items) {
+        return render(t, v, cliente, items, null);
+    }
+
+    /** Construye el texto monoespaciado del recibo. cliente puede ser null (ocasional). */
+    public static String render(Ticket t, Venta v, Cliente cliente, List<ItemVenta> items, Puntos puntos) {
         final String sep = "─".repeat(ANCHO);
         StringBuilder sb = new StringBuilder();
         sb.append(centrar("GALAX")).append("\n");
@@ -51,41 +67,54 @@ public final class ComprobanteTicket {
         sb.append(String.format("%-18s %3s %7s %7s %7s%n", "Producto", "Cnt", "P.U.", "Dscto", "Imp."));
         sb.append(sep).append("\n");
 
-        BigDecimal bruto = BigDecimal.ZERO, descTotal = BigDecimal.ZERO, totalItems = BigDecimal.ZERO;
+        BigDecimal bruto = BigDecimal.ZERO, descLineas = BigDecimal.ZERO, totalItems = BigDecimal.ZERO;
         for (ItemVenta it : items) {
             BigDecimal lineaBruta = it.getPrecioUnitario().multiply(BigDecimal.valueOf(it.getCantidad()));
-            BigDecimal sub  = VentaController.subtotal(it);
-            BigDecimal desc = lineaBruta.subtract(sub);
+            BigDecimal subt = VentaController.subtotal(it);
+            BigDecimal desc = lineaBruta.subtract(subt);
             bruto      = bruto.add(lineaBruta);
-            descTotal  = descTotal.add(desc);
-            totalItems = totalItems.add(sub);
+            descLineas = descLineas.add(desc);
+            totalItems = totalItems.add(subt);
             String nombre = it.getNombreProducto();
             if (nombre.length() > 18) nombre = nombre.substring(0, 17) + "…";
             String dCol = desc.signum() == 0 ? "—" : "-" + money(desc);
             sb.append(String.format("%-18s %3d %7s %7s %7s%n",
-                nombre, it.getCantidad(), money(it.getPrecioUnitario()), dCol, money(sub)));
+                nombre, it.getCantidad(), money(it.getPrecioUnitario()), dCol, money(subt)));
         }
         sb.append(sep).append("\n");
         sb.append(pie("Subtotal", money(bruto)));
-        if (descTotal.signum() > 0)
-            sb.append(pie("Descuento total", "-" + money(descTotal)));
-        // El TOTAL real cobrado es el del ticket (en la Fase 2 incluirá el canje de puntos).
+        if (descLineas.signum() > 0)
+            sb.append(pie("Descuento promos", "-" + money(descLineas)));
+        if (puntos != null && puntos.descuentoCanje.signum() > 0)
+            sb.append(pie("Canje de puntos", "-" + money(puntos.descuentoCanje)));
         BigDecimal totalCobrado = t.getTotalCobrado() != null ? t.getTotalCobrado() : totalItems;
         sb.append(pie("TOTAL", money(totalCobrado)));
         if (t.getMontoPagado() != null) sb.append(pie("Pagado", money(t.getMontoPagado())));
         if (t.getVuelto() != null && t.getVuelto().signum() > 0)
             sb.append(pie("Vuelto", money(t.getVuelto())));
+
+        if (puntos != null && puntos.hayAlgo()) {
+            sb.append(sep).append("\n");
+            if (puntos.ganados > 0)   sb.append(pieRaw("Puntos ganados", "+" + puntos.ganados));
+            if (puntos.canjeados > 0) sb.append(pieRaw("Puntos canjeados", "-" + puntos.canjeados));
+            sb.append(pieRaw("Saldo de puntos", String.valueOf(puntos.saldoFinal)));
+        }
         sb.append(sep).append("\n");
         sb.append(centrar("¡Gracias por su compra!")).append("\n");
         return sb.toString();
     }
 
-    /** Muestra el comprobante en un diálogo modal (papel térmico) con opción de copiar. */
     public static void mostrar(Frame parent, Ticket t, Venta v, Cliente cliente, List<ItemVenta> items) {
-        String texto = render(t, v, cliente, items);
+        mostrar(parent, t, v, cliente, items, null);
+    }
+
+    /** Muestra el comprobante en un diálogo modal (papel térmico) con opción de copiar. */
+    public static void mostrar(Frame parent, Ticket t, Venta v, Cliente cliente,
+                               List<ItemVenta> items, Puntos puntos) {
+        String texto = render(t, v, cliente, items, puntos);
 
         JDialog d = new JDialog(parent, "Comprobante · " + t.getCorrelativo(), true);
-        d.setSize(420, 560);
+        d.setSize(420, 600);
         d.setMinimumSize(new Dimension(380, 460));
         d.setLocationRelativeTo(parent);
         d.getContentPane().setBackground(GalaxTheme.FONDO_PANEL);
@@ -133,7 +162,11 @@ public final class ComprobanteTicket {
     }
 
     private static String pie(String etiqueta, String monto) {
-        return String.format("%-33s %11s%n", etiqueta, "S/ " + monto);
+        return pieRaw(etiqueta, "S/ " + monto);
+    }
+
+    private static String pieRaw(String etiqueta, String valor) {
+        return String.format("%-33s %11s%n", etiqueta, valor);
     }
 
     private static String centrar(String s) {

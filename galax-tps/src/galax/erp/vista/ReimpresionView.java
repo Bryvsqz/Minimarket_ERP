@@ -2,11 +2,13 @@ package galax.erp.vista;
 
 import galax.erp.dominio.Cliente;
 import galax.erp.dominio.ItemVenta;
+import galax.erp.dominio.MovimientoPuntos;
 import galax.erp.dominio.Ticket;
 import galax.erp.dominio.Venta;
 import galax.erp.persistencia.BaseDAO;
 import galax.erp.persistencia.dao.ClienteDAO;
 import galax.erp.persistencia.dao.ItemVentaDAO;
+import galax.erp.persistencia.dao.MovimientoPuntosDAO;
 import galax.erp.persistencia.dao.TicketDAO;
 import galax.erp.persistencia.dao.VentaDAO;
 import galax.erp.seguridad.GestorSesion;
@@ -16,6 +18,7 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.awt.event.KeyEvent;
+import java.math.BigDecimal;
 import java.util.List;
 
 /**
@@ -34,6 +37,7 @@ public class ReimpresionView extends JFrame {
     private static final VentaDAO    ventaDAO   = new VentaDAO();
     private static final ItemVentaDAO itemDAO   = new ItemVentaDAO();
     private static final ClienteDAO  clienteDAO = new ClienteDAO();
+    private static final MovimientoPuntosDAO movPuntosDAO = new MovimientoPuntosDAO();
 
     public ReimpresionView(String token) {
         this.token = token;
@@ -122,7 +126,18 @@ public class ReimpresionView extends JFrame {
                 Cliente cliente = (venta != null && venta.getIdCliente() != null)
                     ? clienteDAO.buscarPorId(conn, venta.getIdCliente()) : null;
                 List<ItemVenta> items = itemDAO.listarPorVenta(conn, ticket.getIdVenta());
-                return ComprobanteTicket.render(ticket, venta, cliente, items);
+                ComprobanteTicket.Puntos pts = null;
+                if (cliente != null) {
+                    int ganados = 0, canjeados = 0;
+                    BigDecimal descCanje = BigDecimal.ZERO;
+                    for (MovimientoPuntos m : movPuntosDAO.listarPorVenta(conn, ticket.getIdVenta())) {
+                        if (MovimientoPuntos.ACUMULA.equals(m.getTipo())) ganados += m.getPuntos();
+                        else { canjeados += m.getPuntos(); descCanje = descCanje.add(m.getEquivalenteSoles()); }
+                    }
+                    if (ganados > 0 || canjeados > 0)
+                        pts = new ComprobanteTicket.Puntos(ganados, canjeados, descCanje, cliente.getSaldoPuntos());
+                }
+                return ComprobanteTicket.render(ticket, venta, cliente, items, pts);
             });
             if (texto == null) {
                 areaTicket.setText("");

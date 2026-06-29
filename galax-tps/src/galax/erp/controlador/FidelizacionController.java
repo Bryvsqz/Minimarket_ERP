@@ -2,6 +2,7 @@ package galax.erp.controlador;
 
 import galax.erp.dominio.Usuario;
 import galax.erp.persistencia.BaseDAO;
+import galax.erp.persistencia.dao.MovimientoPuntosDAO;
 import galax.erp.persistencia.dao.ParametroDAO;
 import galax.erp.seguridad.GestorSesion;
 
@@ -45,6 +46,7 @@ public class FidelizacionController {
     }
 
     private static final ParametroDAO paramDAO = new ParametroDAO();
+    private static final MovimientoPuntosDAO movPuntosDAO = new MovimientoPuntosDAO();
 
     public static Config obtener(String token) {
         if (!GestorSesion.esValido(token)) return new Config(BigDecimal.ONE, 100, 100);
@@ -78,6 +80,29 @@ public class FidelizacionController {
         } catch (Exception e) {
             System.err.println("[FidelizacionController] guardar: " + e.getMessage());
             return new Resultado(Resultado.Estado.ERROR_SISTEMA, "Error al guardar la configuración.");
+        }
+    }
+
+    /**
+     * Inicializa/sincroniza el saldo de puntos de los clientes a partir de su historial
+     * de compras (one-shot, idempotente). Hace falta porque el programa de fidelización
+     * se añadió después de migrar las ventas, así que las compras previas no habían
+     * acumulado puntos. Solo Administrador/Gerente.
+     */
+    public static Resultado sincronizarPuntosHistoricos(String token) {
+        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR)
+                && !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
+            return new Resultado(Resultado.Estado.NO_AUTORIZADO, "Se requiere rol Administrador o Gerente.");
+        try {
+            int creados = BaseDAO.enTransaccion(conn -> {
+                BigDecimal tasa = leerDecimal(paramDAO.buscarValor(conn, K_PUNTOS_POR_SOL), BigDecimal.ONE);
+                return movPuntosDAO.backfillHistorico(conn, tasa);
+            });
+            return new Resultado(Resultado.Estado.EXITO,
+                "Puntos sincronizados desde el historial. Acumulaciones creadas: " + creados);
+        } catch (Exception e) {
+            System.err.println("[FidelizacionController] sincronizar: " + e.getMessage());
+            return new Resultado(Resultado.Estado.ERROR_SISTEMA, "Error al sincronizar los puntos.");
         }
     }
 
