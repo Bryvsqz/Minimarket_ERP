@@ -28,4 +28,18 @@ public class ParametroDAO extends BaseDAO {
         if (val == null) throw new SQLException("Parámetro no encontrado: " + clave);
         return new BigDecimal(val);
     }
+
+    /**
+     * Inserta o actualiza el valor de una clave (upsert). Lo usa la configuración de
+     * fidelización (RF-VEN-01) para persistir tasa de puntos / equivalencia de canje.
+     */
+    public void guardar(Connection conn, String clave, String valor) throws SQLException {
+        String sql = "INSERT INTO parametro (clave, valor) VALUES (?,?) "
+                   + "ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, clave);
+            ps.setString(2, valor);
+            ps.executeUpdate();
+        }
+    }
 }

@@ -4,8 +4,12 @@ import galax.erp.dominio.Cliente;
 import galax.erp.dominio.Usuario;
 import galax.erp.persistencia.BaseDAO;
 import galax.erp.persistencia.dao.ClienteDAO;
+import galax.erp.persistencia.dao.ParametroDAO;
 import galax.erp.seguridad.GestorSesion;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -31,7 +35,36 @@ public class ClienteController {
         public boolean fueExitoso() { return estado == Estado.EXITO; }
     }
 
+    /** Ficha CRM completa para la ventana de detalle del cliente. */
+    public static class FichaCRM {
+        public final Cliente cliente;
+        public final BigDecimal totalAcumulado;
+        public final int numCompras;
+        public final BigDecimal ticketPromedio;
+        public final List<CompraConPuntos> compras;
+        public FichaCRM(Cliente cliente, BigDecimal totalAcumulado, int numCompras,
+                        BigDecimal ticketPromedio, List<CompraConPuntos> compras) {
+            this.cliente = cliente; this.totalAcumulado = totalAcumulado;
+            this.numCompras = numCompras; this.ticketPromedio = ticketPromedio; this.compras = compras;
+        }
+    }
+
+    /** Una compra del historial con los puntos ganados. */
+    public static class CompraConPuntos {
+        public final LocalDateTime fecha;
+        public final String correlativo;
+        public final String metodoPago;
+        public final BigDecimal monto;
+        public final int puntos;
+        public CompraConPuntos(LocalDateTime fecha, String correlativo, String metodoPago,
+                               BigDecimal monto, int puntos) {
+            this.fecha = fecha; this.correlativo = correlativo; this.metodoPago = metodoPago;
+            this.monto = monto; this.puntos = puntos;
+        }
+    }
+
     private static final ClienteDAO clienteDAO = new ClienteDAO();
+    private static final ParametroDAO parametroDAO = new ParametroDAO();
 
     // ── Lectura ─────────────────────────────────────────────────────────────
     public static List<Cliente> listar(String token) {
@@ -39,6 +72,46 @@ public class ClienteController {
         try {
             return BaseDAO.enTransaccion(conn -> clienteDAO.listarTodos(conn));
         } catch (Exception e) { return new ArrayList<>(); }
+    }
+
+    /** Lista de clientes con sus métricas CRM (última compra, total acumulado). */
+    public static List<ClienteDAO.FilaClienteCRM> listarConMetricas(String token) {
+        if (!GestorSesion.esValido(token)) return new ArrayList<>();
+        try {
+            return BaseDAO.enTransaccion(conn -> clienteDAO.listarConMetricas(conn));
+        } catch (Exception e) { return new ArrayList<>(); }
+    }
+
+    /**
+     * Ficha CRM completa de un cliente: datos + métricas (acumulado, nº compras,
+     * ticket promedio) + historial de últimas compras con los puntos ganados en cada
+     * una (derivados de la tasa 'puntos_por_sol' vigente).
+     */
+    public static FichaCRM fichaCRM(String token, int idCliente) {
+        if (!GestorSesion.esValido(token)) return null;
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                Cliente c = clienteDAO.buscarPorId(conn, idCliente);
+                if (c == null) return null;
+                ClienteDAO.FilaClienteCRM m = clienteDAO.metricasDe(conn, c);
+                BigDecimal ticketProm = m.numCompras == 0 ? BigDecimal.ZERO
+                    : m.totalAcumulado.divide(BigDecimal.valueOf(m.numCompras), 2, RoundingMode.HALF_UP);
+
+                BigDecimal puntosPorSol;
+                try { puntosPorSol = parametroDAO.buscarDecimal(conn, "puntos_por_sol"); }
+                catch (Exception ignore) { puntosPorSol = BigDecimal.ONE; }
+
+                List<CompraConPuntos> compras = new ArrayList<>();
+                for (ClienteDAO.CompraReciente cr : clienteDAO.comprasRecientes(conn, idCliente, 8)) {
+                    int pts = cr.monto.multiply(puntosPorSol).setScale(0, RoundingMode.DOWN).intValue();
+                    compras.add(new CompraConPuntos(cr.fecha, cr.correlativo, cr.metodoPago, cr.monto, pts));
+                }
+                return new FichaCRM(c, m.totalAcumulado, m.numCompras, ticketProm, compras);
+            });
+        } catch (Exception e) {
+            System.err.println("[ClienteController] fichaCRM: " + e.getMessage());
+            return null;
+        }
     }
 
     /** Busca un cliente por DNI para asociarlo a una venta en el POS. */

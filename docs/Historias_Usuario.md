@@ -28,15 +28,15 @@
 
 ## US-VEN-03  ·  (trazable a RF-VEN-03)
 
-- **Rol:** Como un Administrador.
+- **Rol:** Como un Gerente.
 - **Característica:** Necesito que los clientes se clasifiquen automáticamente en segmentos según su frecuencia y monto de compra.
 - **Razón:** Con la finalidad de dirigir acciones comerciales diferenciadas a cada tipo de cliente.
 
 | # | Criterio de aceptación (Título) | Contexto | Evento | Resultado / Comportamiento esperado |
 |---|---|---|---|---|
-| 1 | Definición de criterios de segmento | En caso que el Administrador establezca los umbrales de frecuencia y monto de cada segmento | cuando guarde los criterios | el sistema los utiliza como base para clasificar a los clientes. |
+| 1 | Definición de criterios de segmento | En caso que el Gerente establezca los umbrales de frecuencia y monto de cada segmento | cuando guarde los criterios | el sistema los utiliza como base para clasificar a los clientes. |
 | 2 | Reclasificación periódica | En caso que cambie el comportamiento de compra de un cliente | cuando el sistema recalcule los segmentos en el período definido | el sistema actualiza el segmento del cliente y lo muestra en su ficha. |
-| 3 | Listado por segmento | N/A | cuando el Administrador filtre clientes por un segmento | el sistema lista los clientes que pertenecen a ese segmento para campañas o reportes. |
+| 3 | Listado por segmento | N/A | cuando el Gerente filtre clientes por un segmento | el sistema lista los clientes que pertenecen a ese segmento para campañas o reportes. |
 
 ## US-VEN-04  ·  (trazable a RF-VEN-04)
 

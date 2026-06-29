@@ -32,7 +32,7 @@ Funciones nuevas que el sistema aún no realiza. Las capacidades ya presentes en
 - **Prioridad:** Could (Podría tener)
 - **Descripción:** El sistema debe clasificar automáticamente a los clientes en segmentos según su comportamiento de compra (frecuencia y monto acumulado) —por ejemplo nuevo, recurrente y preferente— para apoyar acciones comerciales diferenciadas.
 - **Criterios de aceptación:**
-  - El Administrador define los criterios de cada segmento (umbrales de frecuencia y/o monto en un período).
+  - El Gerente define los criterios de cada segmento (umbrales de frecuencia y/o monto en un período).
   - El sistema recalcula periódicamente el segmento de cada cliente y lo muestra en su ficha.
   - Es posible filtrar y listar clientes por segmento para campañas o reportes.
 

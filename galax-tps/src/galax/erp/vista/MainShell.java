@@ -171,15 +171,8 @@ public class MainShell extends JFrame {
     private void registrarPaneles() {
         contenido.add(new DashboardGeneralPanel(usuario), "dashboard");
 
-        contenido.add(new DashboardModuloPanel("Ventas / CRM",
-            "Cobro, clientes, promociones y metas",
-            Componentes.filaKpis(
-                Componentes.kpiCard("Ventas del período", "—", "Total cobrado", Tono.NEUTRO),
-                Componentes.kpiCard("Ticket promedio", "—", "Por comprobante", Tono.NEUTRO),
-                Componentes.kpiCard("N° de ventas", "—", "Comprobantes", Tono.NEUTRO),
-                Componentes.kpiCard("Clientes nuevos", "—", "Altas del período", Tono.EXITO)),
-            "Ventas del período",
-            new String[]{"Clientes", "Devoluciones", "Cierre de caja"}, accionesVentas()), "ventas");
+        // Ventas / CRM: vista de módulo con pestañas dentro de la shell (M1).
+        contenido.add(new VentasModuloView(token, usuario, () -> seleccionar("dashboard")), "ventas");
 
         contenido.add(new DashboardModuloPanel("Inventario / Almacén",
             "Catálogo, lotes (FEFO), valorización y bajas",
@@ -220,27 +213,6 @@ public class MainShell extends JFrame {
                 Componentes.kpiCard("Evaluaciones pend.", "—", "Por revisar", Tono.ADVERTENCIA)),
             "Costo de planilla",
             new String[]{"Empleados", "Asistencia", "Planilla"}, accionesRRHH()), "rrhh");
-    }
-
-    /** Acciones rápidas del módulo Ventas (M1 operativo). */
-    private JComponent accionesVentas() {
-        JPanel wrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        wrap.setOpaque(false);
-
-        JButton btnClientes = GalaxTheme.botonSecundario("Clientes CRM");
-        btnClientes.addActionListener(e -> new ClientesView(token).setVisible(true));
-        wrap.add(btnClientes);
-
-        if (usuario.esAdministrador() || usuario.esGerente()) {
-            JButton btnDev = GalaxTheme.botonSecundario("Devoluciones");
-            btnDev.addActionListener(e -> new DevolucionesView(token).setVisible(true));
-            wrap.add(btnDev);
-
-            JButton btnCierre = GalaxTheme.botonPrimario("Cierre de caja");
-            btnCierre.addActionListener(e -> new CierreCajaView(token).setVisible(true));
-            wrap.add(btnCierre);
-        }
-        return wrap;
     }
 
     /** Acciones rápidas del módulo Inventario (M2 operativo). */

@@ -156,4 +156,98 @@ public final class Componentes {
         for (JPanel c : cards) fila.add(c);
         return fila;
     }
+
+    // ====================================================================
+    //   Piezas espejo de los mockups (pill, barra, KPI plano)
+    // ====================================================================
+
+    /**
+     * KPI plano estilo mockup: tarjeta blanca con borde, título pequeño en gris y
+     * una métrica grande. Sin barra lateral de color (se usa en el Resumen de módulo).
+     */
+    public static JPanel kpiPlano(String titulo, String metrica) {
+        JPanel card = new JPanel(new BorderLayout()) {
+            @Override protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(GalaxTheme.FONDO_PANEL);
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
+                g2.setColor(GalaxTheme.BORDE);
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 10, 10);
+                g2.dispose();
+            }
+        };
+        card.setOpaque(false);
+        card.setBorder(new EmptyBorder(11, 14, 12, 14));
+
+        JLabel t = new JLabel(titulo);
+        t.setFont(GalaxTheme.FUENTE_CAPTION);
+        t.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
+
+        JLabel m = new JLabel(metrica);
+        m.setFont(new Font("Segoe UI", Font.BOLD, 18));
+        m.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
+
+        card.add(t, BorderLayout.NORTH);
+        card.add(m, BorderLayout.SOUTH);
+        return card;
+    }
+
+    /** Etiqueta tipo "pill" redondeada (badge de estado/segmento). */
+    public static JLabel pill(String texto, Color fg, Color bg) {
+        JLabel l = new JLabel(texto) {
+            @Override protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(bg);
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), getHeight(), getHeight());
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        l.setFont(new Font("Segoe UI", Font.PLAIN, 11));
+        l.setForeground(fg);
+        l.setBorder(new EmptyBorder(2, 10, 2, 10));
+        l.setOpaque(false);
+        return l;
+    }
+
+    /** Aplica el estilo estándar del ERP a una tabla de listado (fila alta, header plano). */
+    public static void estilizarTabla(JTable t) {
+        t.setFont(GalaxTheme.FUENTE_BODY);
+        t.setRowHeight(34);
+        t.setBackground(GalaxTheme.FONDO_PANEL);
+        t.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
+        t.setSelectionBackground(new Color(248, 230, 230));
+        t.setSelectionForeground(GalaxTheme.TEXTO_PRINCIPAL);
+        t.setGridColor(GalaxTheme.BORDE_SUTIL);
+        t.setShowVerticalLines(false);
+        t.setFillsViewportHeight(true);
+        t.getTableHeader().setBackground(GalaxTheme.FONDO_ALTERNO);
+        t.getTableHeader().setForeground(GalaxTheme.TEXTO_SECUNDARIO);
+        t.getTableHeader().setFont(GalaxTheme.FUENTE_CAPTION);
+        t.getTableHeader().setReorderingAllowed(false);
+    }
+
+    /** Barra de progreso fina (pista gris + relleno) para metas y avances. */
+    public static JComponent barra(double pct, Color fill) {
+        final double p = Math.max(0, Math.min(100, pct));
+        JComponent c = new JComponent() {
+            @Override protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                int h = getHeight();
+                g2.setColor(new Color(0xF1, 0xF2, 0xF4));
+                g2.fillRoundRect(0, 0, getWidth(), h, h, h);
+                if (p > 0) {
+                    int w = (int) Math.round(getWidth() * p / 100.0);
+                    g2.setColor(fill);
+                    g2.fillRoundRect(0, 0, Math.max(w, h), h, h, h);
+                }
+                g2.dispose();
+            }
+        };
+        c.setPreferredSize(new Dimension(10, 9));
+        return c;
+    }
 }
