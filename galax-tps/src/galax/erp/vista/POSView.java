@@ -4,6 +4,7 @@ import galax.erp.controlador.CajaController;
 import galax.erp.controlador.ClienteController;
 import galax.erp.controlador.DevolucionController;
 import galax.erp.controlador.FidelizacionController;
+import galax.erp.controlador.PromocionController;
 import galax.erp.controlador.VentaController;
 import galax.erp.dominio.*;
 import galax.erp.seguridad.GestorSesion;
@@ -60,6 +61,8 @@ public class POSView extends JFrame {
 
     // Lote FEFO previsto por producto (perecibles), para la sublínea informativa de la tabla
     private final java.util.Map<Integer, String> loteFEFOInfo = new java.util.HashMap<>();
+    // Promos aplicadas al ticket (id_promocion → nombre), recalculadas en cada refresco
+    private java.util.Map<Integer, String> promoNombres = new java.util.HashMap<>();
 
     private static final DateTimeFormatter FMT_HORA = DateTimeFormatter.ofPattern("HH:mm:ss");
 
@@ -548,6 +551,9 @@ public class POSView extends JFrame {
 
     // ── Helpers de UI ───────────────────────────────────────────────────────
     private void refrescarTabla() {
+        // Promociones automáticas (RF-VEN-02): se recalculan en vivo porque dependen
+        // de las cantidades del ticket; fijan el descuento por línea y marcan la promo.
+        promoNombres = PromocionController.aplicarVigentes(token, items);
         modeloTabla.setRowCount(0);
         for (int i = 0; i < items.size(); i++) {
             ItemVenta it = items.get(i);
@@ -642,7 +648,7 @@ public class POSView extends JFrame {
 
     private void estilizarTabla() {
         tablaItems.setFont(GalaxTheme.FUENTE_BODY);
-        tablaItems.setRowHeight(36);
+        tablaItems.setRowHeight(40);
         tablaItems.setBackground(GalaxTheme.FONDO_PANEL);
         tablaItems.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
         tablaItems.setSelectionBackground(new Color(0xF3E5F5)); // lavanda suave sobre burgundy
@@ -684,10 +690,19 @@ public class POSView extends JFrame {
 
     /** Nombre del producto con una sublínea de lote FEFO (si aplica) para la celda de la tabla. */
     private String nombreConLote(ItemVenta it) {
-        String info = loteFEFOInfo.get(it.getIdProducto());
-        if (info == null) return it.getNombreProducto();
-        return "<html>" + it.getNombreProducto()
-            + "<br><span style='color:#6C757D;font-size:9px;'>" + info + "</span></html>";
+        String lote = loteFEFOInfo.get(it.getIdProducto());
+        String promo = (it.getIdPromocion() != null) ? promoNombres.get(it.getIdPromocion()) : null;
+        if (lote == null && promo == null) return it.getNombreProducto();
+        StringBuilder sb = new StringBuilder("<html>").append(esc(it.getNombreProducto()));
+        if (promo != null)
+            sb.append("<br><span style='color:#1F6B3B;font-size:9px;'>Promo: ").append(esc(promo)).append("</span>");
+        if (lote != null)
+            sb.append("<br><span style='color:#6C757D;font-size:9px;'>").append(lote).append("</span>");
+        return sb.append("</html>").toString();
+    }
+
+    private static String esc(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     /** Aviso de venta bloqueada por lote vencido (espejo pos_bloqueo_fefo). */

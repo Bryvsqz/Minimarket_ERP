@@ -1,17 +1,23 @@
 package galax.erp.controlador;
 
 import galax.erp.dominio.Categoria;
+import galax.erp.dominio.ItemVenta;
+import galax.erp.dominio.Producto;
 import galax.erp.dominio.Promocion;
 import galax.erp.dominio.Usuario;
 import galax.erp.persistencia.BaseDAO;
 import galax.erp.persistencia.dao.CategoriaDAO;
+import galax.erp.persistencia.dao.ProductoDAO;
 import galax.erp.persistencia.dao.PromocionDAO;
 import galax.erp.seguridad.GestorSesion;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * PromocionController (ERP) — gestión de promociones del POS (RF-VEN-02).
@@ -44,6 +50,7 @@ public class PromocionController {
 
     private static final PromocionDAO promoDAO = new PromocionDAO();
     private static final CategoriaDAO categoriaDAO = new CategoriaDAO();
+    private static final ProductoDAO  productoDAO = new ProductoDAO();
 
     // ── Lectura ─────────────────────────────────────────────────────────────
     public static List<FilaPromo> listar(String token) {
@@ -67,6 +74,87 @@ public class PromocionController {
         try {
             return BaseDAO.enTransaccion(categoriaDAO::listarActivas);
         } catch (Exception e) { return new ArrayList<>(); }
+    }
+
+    // ── Aplicación automática al ticket (RF-VEN-02) ───────────────────────────
+
+    /**
+     * Aplica automáticamente las promociones VIGENTES al ticket: por cada ítem evalúa
+     * las promos aplicables y deja la de MAYOR descuento, fijando el % en item.descuento
+     * y marcando item.idPromocion (auditoría). Recalcula desde cero (resetea descuentos
+     * e idPromocion) porque el descuento depende de la cantidad (VOLUMEN/COMBO). Sin
+     * intervención del cajero. Devuelve id_promocion → nombre de las promos aplicadas.
+     */
+    public static Map<Integer, String> aplicarVigentes(String token, List<ItemVenta> items) {
+        if (!GestorSesion.esValido(token) || items.isEmpty()) {
+            for (ItemVenta it : items) { it.setDescuento(BigDecimal.ZERO); it.setIdPromocion(null); }
+            return new HashMap<>();
+        }
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                List<Promocion> vigentes = new ArrayList<>();
+                for (Promocion p : promoDAO.listar(conn))
+                    if (Promocion.VIGENTE.equals(derivarEstado(p))) vigentes.add(p);
+
+                Map<Integer, Integer> catDe = new HashMap<>();
+                for (ItemVenta it : items)
+                    if (!catDe.containsKey(it.getIdProducto())) {
+                        Producto p = productoDAO.buscarPorId(conn, it.getIdProducto());
+                        catDe.put(it.getIdProducto(), p != null ? p.getIdCategoria() : -1);
+                    }
+
+                Map<Integer, String> aplicadas = new HashMap<>();
+                for (ItemVenta it : items) {
+                    it.setDescuento(BigDecimal.ZERO);
+                    it.setIdPromocion(null);
+                    int cat = catDe.getOrDefault(it.getIdProducto(), -1);
+                    BigDecimal mejor = BigDecimal.ZERO;
+                    Promocion mejorPromo = null;
+                    for (Promocion promo : vigentes) {
+                        BigDecimal d = descuentoDe(promo, it, cat);
+                        if (d.compareTo(mejor) > 0) { mejor = d; mejorPromo = promo; }
+                    }
+                    if (mejorPromo != null && mejor.signum() > 0) {
+                        it.setDescuento(mejor);
+                        it.setIdPromocion(mejorPromo.getId());
+                        aplicadas.put(mejorPromo.getId(), mejorPromo.getNombre());
+                    }
+                }
+                return aplicadas;
+            });
+        } catch (Exception e) {
+            System.err.println("[PromocionController] aplicarVigentes: " + e.getMessage());
+            return new HashMap<>();
+        }
+    }
+
+    /** Descuento % efectivo que una promo aplica a un ítem según su tipo (0 si no aplica). */
+    private static BigDecimal descuentoDe(Promocion promo, ItemVenta it, int categoria) {
+        String tipo = promo.getTipo();
+        Integer pc = promo.getIdCategoria();
+        if (Promocion.TIPO_CATEGORIA.equals(tipo)) {
+            return (pc != null && pc == categoria) ? promo.getPorcentaje() : BigDecimal.ZERO;
+        }
+        if (Promocion.TIPO_VOLUMEN.equals(tipo)) {
+            boolean catOk = (pc == null) || (pc == categoria);
+            if (catOk && promo.getCantidadMin() != null && it.getCantidad() >= promo.getCantidadMin())
+                return promo.getPorcentaje();
+            return BigDecimal.ZERO;
+        }
+        if (Promocion.TIPO_COMBO.equals(tipo)) {
+            if (pc == null || pc != categoria) return BigDecimal.ZERO;
+            int n = promo.getCantidadMin()  != null ? promo.getCantidadMin()  : 0;
+            int m = promo.getCantidadPaga() != null ? promo.getCantidadPaga() : 0;
+            if (n <= 0 || m < 0 || m >= n) return BigDecimal.ZERO;
+            int gratis = (it.getCantidad() / n) * (n - m);   // unidades bonificadas
+            if (gratis <= 0) return BigDecimal.ZERO;
+            // % efectivo sobre la línea = unidades gratis / cantidad
+            return BigDecimal.valueOf(gratis)
+                .divide(BigDecimal.valueOf(it.getCantidad()), 4, RoundingMode.HALF_UP)
+                .multiply(BigDecimal.valueOf(100))
+                .setScale(2, RoundingMode.HALF_UP);
+        }
+        return BigDecimal.ZERO;
     }
 
     // ── Alta / edición ───────────────────────────────────────────────────────
