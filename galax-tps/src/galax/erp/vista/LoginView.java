@@ -26,7 +26,7 @@ public class LoginView extends JFrame {
     public LoginView() {
         setTitle("Galax ERP - Inicio de sesión");
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setSize(480, 600);
+        setSize(560, 600);
         setLocationRelativeTo(null);
         setResizable(false);
         getContentPane().setBackground(GalaxTheme.FONDO_PRINCIPAL);
@@ -85,8 +85,8 @@ public class LoginView extends JFrame {
             BorderFactory.createLineBorder(GalaxTheme.BORDE, 1, true),
             new EmptyBorder(36, 44, 32, 44)
         ));
-        card.setMaximumSize(new Dimension(400, Integer.MAX_VALUE));
-        card.setPreferredSize(new Dimension(400, 460));
+        card.setMaximumSize(new Dimension(460, Integer.MAX_VALUE));
+        card.setPreferredSize(new Dimension(460, 460));
 
         JPanel header = new JPanel();
         header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));

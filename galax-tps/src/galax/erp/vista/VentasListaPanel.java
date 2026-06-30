@@ -11,6 +11,7 @@ import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -27,6 +28,8 @@ public class VentasListaPanel extends JPanel {
     private String rango = VentasConsultaController.MES;
     private final JToggleButton[] botones = new JToggleButton[3];
 
+    private JComboBox<String> comboTipo;
+    private List<FilaVenta> todos = new ArrayList<>();
     private DefaultTableModel modelo;
     private JTable tabla;
     private JLabel lblPie;
@@ -79,10 +82,19 @@ public class VentasListaPanel extends JPanel {
             if (val.equals(rango)) b.setSelected(true);
             seg.add(b);
         }
-        JPanel wrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
-        wrap.setOpaque(false);
-        wrap.add(seg);
-        barra.add(wrap, BorderLayout.EAST);
+        comboTipo = new JComboBox<>(new String[]{"Todos", "Venta", "Devolución", "Cambio"});
+        comboTipo.setFont(GalaxTheme.FUENTE_BODY);
+        comboTipo.addActionListener(e -> aplicarFiltro());
+        JLabel lblTipo = new JLabel("Tipo:");
+        lblTipo.setFont(GalaxTheme.FUENTE_CAPTION);
+        lblTipo.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
+
+        JPanel derecha = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        derecha.setOpaque(false);
+        derecha.add(lblTipo);
+        derecha.add(comboTipo);
+        derecha.add(seg);
+        barra.add(derecha, BorderLayout.EAST);
         return barra;
     }
 
@@ -115,9 +127,18 @@ public class VentasListaPanel extends JPanel {
 
     // ── Lógica ───────────────────────────────────────────────────────────────
     private void cargar() {
+        todos = VentasConsultaController.listarVentas(token, rango);
+        aplicarFiltro();
+    }
+
+    /** Filtra en memoria por el tipo seleccionado (Venta / Devolución / Cambio / Todos). */
+    private void aplicarFiltro() {
+        String tipoSel = comboTipo == null ? "Todos" : (String) comboTipo.getSelectedItem();
         modelo.setRowCount(0);
-        List<FilaVenta> ventas = VentasConsultaController.listarVentas(token, rango);
-        for (FilaVenta v : ventas) {
+        int mostradas = 0;
+        for (FilaVenta v : todos) {
+            if (!coincideTipo(v.tipo, tipoSel)) continue;
+            mostradas++;
             modelo.addRow(new Object[]{
                 v.correlativo == null ? "—" : v.correlativo,
                 v.fechaHora.format(F),
@@ -127,7 +148,18 @@ public class VentasListaPanel extends JPanel {
                 v.tipo,
                 v.cajero});
         }
-        lblPie.setText(ventas.size() + " venta(s) en el rango  ·  las devoluciones y cambios van etiquetados");
+        lblPie.setText(mostradas + " de " + todos.size()
+            + " venta(s) en el rango  ·  las devoluciones y cambios van etiquetados");
+    }
+
+    private static boolean coincideTipo(String tipo, String sel) {
+        if (sel == null || "Todos".equals(sel)) return true;
+        switch (sel) {
+            case "Venta":      return "VENTA".equals(tipo);
+            case "Devolución": return "DEVOLUCION".equals(tipo);
+            case "Cambio":     return "CAMBIO".equals(tipo);
+            default:           return true;
+        }
     }
 
     private static String metodoBonito(String m) {

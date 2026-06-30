@@ -66,12 +66,14 @@ public class Turno {
         if (id != null && id <= 0) throw new IllegalArgumentException("ID de usuario de cierre inválido.");
         this.idUsuarioCierre = id;
     }
+    // Son NETOS (ventas − reembolsos del método): pueden ser negativos si en el turno
+    // se reembolsó más de lo vendido por ese medio. La BD no los restringe a >= 0.
     public void setTotalEfectivoCalc(BigDecimal v) {
-        if (v == null || v.signum() < 0) throw new IllegalArgumentException("Total efectivo calculado inválido.");
+        if (v == null) throw new IllegalArgumentException("El total efectivo calculado no puede ser nulo.");
         this.totalEfectivoCalc = v;
     }
     public void setTotalDigitalCalc(BigDecimal v) {
-        if (v == null || v.signum() < 0) throw new IllegalArgumentException("Total digital calculado inválido.");
+        if (v == null) throw new IllegalArgumentException("El total digital calculado no puede ser nulo.");
         this.totalDigitalCalc = v;
     }
     public void setTotalEfectivoContado(BigDecimal v) { this.totalEfectivoContado = v; } // nullable

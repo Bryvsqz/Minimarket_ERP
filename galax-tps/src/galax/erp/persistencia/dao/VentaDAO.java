@@ -209,6 +209,42 @@ public class VentaDAO extends BaseDAO {
         }
     }
 
+    /** Distribución de ventas por método de pago en un rango [desde, hasta). */
+    public Map<String, Integer> metodosPagoEnRango(Connection conn, LocalDateTime desde, LocalDateTime hasta) throws SQLException {
+        String sql = "SELECT metodo_pago, COUNT(*) n FROM venta "
+                   + "WHERE estado='COBRADA' AND metodo_pago IS NOT NULL "
+                   + "AND fecha_hora >= ? AND fecha_hora < ? GROUP BY metodo_pago";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setTimestamp(1, Timestamp.valueOf(desde));
+            ps.setTimestamp(2, Timestamp.valueOf(hasta));
+            try (ResultSet rs = ps.executeQuery()) {
+                Map<String, Integer> mapa = new LinkedHashMap<>();
+                while (rs.next()) mapa.put(rs.getString("metodo_pago"), rs.getInt("n"));
+                return mapa;
+            }
+        }
+    }
+
+    /** Productos más vendidos (por importe) en un rango [desde, hasta). */
+    public List<TopProducto> topProductosEnRango(Connection conn, LocalDateTime desde, LocalDateTime hasta, int limite) throws SQLException {
+        String sql = "SELECT iv.nombre_producto, "
+                   + "       SUM(iv.cantidad * iv.precio_unitario * (1 - iv.descuento/100)) monto "
+                   + "FROM item_venta iv JOIN venta v ON v.id_venta = iv.id_venta "
+                   + "WHERE v.estado='COBRADA' AND v.fecha_hora >= ? AND v.fecha_hora < ? "
+                   + "GROUP BY iv.nombre_producto ORDER BY monto DESC LIMIT ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setTimestamp(1, Timestamp.valueOf(desde));
+            ps.setTimestamp(2, Timestamp.valueOf(hasta));
+            ps.setInt(3, limite);
+            try (ResultSet rs = ps.executeQuery()) {
+                List<TopProducto> lista = new ArrayList<>();
+                while (rs.next())
+                    lista.add(new TopProducto(rs.getString("nombre_producto"), rs.getBigDecimal("monto")));
+                return lista;
+            }
+        }
+    }
+
     // ── DTOs de lectura ───────────────────────────────────────────────────────
 
     /** Fila de la pestaña Ventas: comprobante + cliente + cajero + etiqueta de tipo. */

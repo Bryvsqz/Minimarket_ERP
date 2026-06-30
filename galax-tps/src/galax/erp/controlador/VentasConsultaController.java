@@ -55,11 +55,15 @@ public class VentasConsultaController {
         public final BigDecimal ticketPromedio;
         public final int numVentas;
         public final int clientesNuevos;
+        public final Map<String, Integer> metodosPago;          // EFECTIVO/YAPE/PLIN -> nº ventas del rango
+        public final List<VentaDAO.TopProducto> topProductos;   // top del rango
         SerieKpis(String tituloSerie, List<String> labels, List<Double> valores,
-                  BigDecimal totalVentas, BigDecimal ticketPromedio, int numVentas, int clientesNuevos) {
+                  BigDecimal totalVentas, BigDecimal ticketPromedio, int numVentas, int clientesNuevos,
+                  Map<String, Integer> metodosPago, List<VentaDAO.TopProducto> topProductos) {
             this.tituloSerie = tituloSerie; this.labels = labels; this.valores = valores;
             this.totalVentas = totalVentas; this.ticketPromedio = ticketPromedio;
             this.numVentas = numVentas; this.clientesNuevos = clientesNuevos;
+            this.metodosPago = metodosPago; this.topProductos = topProductos;
         }
     }
 
@@ -113,7 +117,9 @@ public class VentasConsultaController {
                 Map<String, Double> buckets = agrupar(rango, puntos);
                 List<String> labels = new ArrayList<>(buckets.keySet());
                 List<Double> valores = new ArrayList<>(buckets.values());
-                return new SerieKpis(tituloSerie(rango), labels, valores, total, ticket, num, nuevos);
+                Map<String, Integer> metodos = ventaDAO.metodosPagoEnRango(conn, desde, hasta);
+                List<VentaDAO.TopProducto> top = ventaDAO.topProductosEnRango(conn, desde, hasta, 5);
+                return new SerieKpis(tituloSerie(rango), labels, valores, total, ticket, num, nuevos, metodos, top);
             });
         } catch (Exception e) {
             System.err.println("[VentasConsulta] dashboardRango: " + e.getMessage());
@@ -240,6 +246,6 @@ public class VentasConsultaController {
 
     private static SerieKpis vacio(String rango) {
         return new SerieKpis(tituloSerie(rango), new ArrayList<>(), new ArrayList<>(),
-            BigDecimal.ZERO, BigDecimal.ZERO, 0, 0);
+            BigDecimal.ZERO, BigDecimal.ZERO, 0, 0, new LinkedHashMap<>(), new ArrayList<>());
     }
 }

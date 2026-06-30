@@ -24,9 +24,9 @@ import java.util.Map;
 
 /**
  * ResumenVentasPanel — pestaña "Resumen" del módulo Ventas (dashboard del módulo).
- * Espejo de galax_dashboard_modulo_ventas.html con datos REALES (XChart): KPIs y
- * gráfico de ventas por rango (Día/Semana/Mes/Año/Histórico), dona de métodos de
- * pago, productos más vendidos y avance de la meta global del mes.
+ * El selector de rango (Día/Semana/Mes/Año/Histórico) es GLOBAL (barra superior) y
+ * aplica a los tres gráficos: ventas por período (línea), métodos de pago (dona) y
+ * productos más vendidos. El avance de la meta es del mes en curso.
  */
 public class ResumenVentasPanel extends JPanel {
 
@@ -41,6 +41,8 @@ public class ResumenVentasPanel extends JPanel {
     private JPanel kpiContainer;
     private JLabel lblChartTitulo;
     private JPanel chartContainer;
+    private JPanel metodosContainer;
+    private JPanel topContainer;
 
     public ResumenVentasPanel(String token) {
         this.token = token;
@@ -53,6 +55,10 @@ public class ResumenVentasPanel extends JPanel {
         raiz.setBackground(GalaxTheme.FONDO_PRINCIPAL);
         raiz.setBorder(new EmptyBorder(6, 2, 6, 2));
 
+        // Barra GLOBAL de rango (aplica a los 3 gráficos)
+        raiz.add(construirBarraRango());
+        raiz.add(Box.createRigidArea(new Dimension(0, 12)));
+
         kpiContainer = new JPanel(new BorderLayout());
         kpiContainer.setOpaque(false);
         kpiContainer.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -63,9 +69,10 @@ public class ResumenVentasPanel extends JPanel {
         raiz.add(construirCardGrafico());
         raiz.add(Box.createRigidArea(new Dimension(0, 13)));
 
-        PanelMes mes = VentasConsultaController.dashboardMes(token);
-        raiz.add(construirFilaMedia(mes));
+        raiz.add(construirFilaMedia());
         raiz.add(Box.createRigidArea(new Dimension(0, 13)));
+
+        PanelMes mes = VentasConsultaController.dashboardMes(token);
         raiz.add(construirMeta(mes));
 
         JScrollPane sp = new JScrollPane(raiz, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
@@ -79,45 +86,19 @@ public class ResumenVentasPanel extends JPanel {
         actualizarRango();
     }
 
-    // ── KPIs ─────────────────────────────────────────────────────────────────
-    private void reconstruirKpis(SerieKpis s) {
-        JPanel fila = new JPanel(new GridLayout(1, 4, 11, 0));
-        fila.setOpaque(false);
-        fila.add(Componentes.kpiPlano("Ventas del período", Fmt.solesMiles(s.totalVentas)));
-        fila.add(Componentes.kpiPlano("Ticket promedio", Fmt.soles(s.ticketPromedio)));
-        fila.add(Componentes.kpiPlano("N° de ventas", Fmt.entero(s.numVentas)));
-        fila.add(Componentes.kpiPlano("Clientes nuevos", String.valueOf(s.clientesNuevos)));
-        kpiContainer.removeAll();
-        kpiContainer.add(fila, BorderLayout.CENTER);
-        kpiContainer.revalidate();
-        kpiContainer.repaint();
-    }
+    // ── Barra global de rango ─────────────────────────────────────────────────
+    private JComponent construirBarraRango() {
+        JPanel barra = new JPanel(new BorderLayout());
+        barra.setOpaque(false);
+        barra.setAlignmentX(Component.LEFT_ALIGNMENT);
+        barra.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
 
-    // ── Card del gráfico de línea + botones de rango ──────────────────────────
-    private JComponent construirCardGrafico() {
-        JPanel card = new JPanel(new BorderLayout(0, 9));
-        card.setBackground(GalaxTheme.FONDO_PANEL);
-        card.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(GalaxTheme.BORDE, 1, true),
-            new EmptyBorder(12, 14, 12, 14)));
-        card.setAlignmentX(Component.LEFT_ALIGNMENT);
-        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 250));
-
-        lblChartTitulo = new JLabel("Ventas de la semana");
-        lblChartTitulo.setFont(GalaxTheme.FUENTE_BODY_BOLD);
-        lblChartTitulo.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
-
-        JPanel norte = new JPanel(new BorderLayout());
-        norte.setOpaque(false);
-        norte.add(lblChartTitulo, BorderLayout.WEST);
-        norte.add(construirBotonesRango(), BorderLayout.EAST);
-        card.add(norte, BorderLayout.NORTH);
-
-        chartContainer = new JPanel(new BorderLayout());
-        chartContainer.setBackground(GalaxTheme.FONDO_PANEL);
-        chartContainer.setPreferredSize(new Dimension(640, 175));
-        card.add(chartContainer, BorderLayout.CENTER);
-        return card;
+        JLabel lbl = new JLabel("Período del resumen");
+        lbl.setFont(GalaxTheme.FUENTE_BODY_BOLD);
+        lbl.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
+        barra.add(lbl, BorderLayout.WEST);
+        barra.add(construirBotonesRango(), BorderLayout.EAST);
+        return barra;
     }
 
     private JComponent construirBotonesRango() {
@@ -153,14 +134,59 @@ public class ResumenVentasPanel extends JPanel {
         b.setContentAreaFilled(true);
     }
 
+    /** Aplica el rango GLOBAL a KPIs, gráfico de línea, dona y top productos. */
     private void actualizarRango() {
         SerieKpis s = VentasConsultaController.dashboardRango(token, rango);
         reconstruirKpis(s);
+
         lblChartTitulo.setText(s.tituloSerie);
         chartContainer.removeAll();
         chartContainer.add(graficoLinea(s), BorderLayout.CENTER);
-        chartContainer.revalidate();
-        chartContainer.repaint();
+        chartContainer.revalidate(); chartContainer.repaint();
+
+        metodosContainer.removeAll();
+        metodosContainer.add(construirMetodosPago(s.metodosPago), BorderLayout.CENTER);
+        metodosContainer.revalidate(); metodosContainer.repaint();
+
+        topContainer.removeAll();
+        topContainer.add(construirTopProductos(s.topProductos), BorderLayout.CENTER);
+        topContainer.revalidate(); topContainer.repaint();
+    }
+
+    // ── KPIs ─────────────────────────────────────────────────────────────────
+    private void reconstruirKpis(SerieKpis s) {
+        JPanel fila = new JPanel(new GridLayout(1, 4, 11, 0));
+        fila.setOpaque(false);
+        fila.add(Componentes.kpiPlano("Ventas del período", Fmt.solesMiles(s.totalVentas)));
+        fila.add(Componentes.kpiPlano("Ticket promedio", Fmt.soles(s.ticketPromedio)));
+        fila.add(Componentes.kpiPlano("N° de ventas", Fmt.entero(s.numVentas)));
+        fila.add(Componentes.kpiPlano("Clientes nuevos", String.valueOf(s.clientesNuevos)));
+        kpiContainer.removeAll();
+        kpiContainer.add(fila, BorderLayout.CENTER);
+        kpiContainer.revalidate();
+        kpiContainer.repaint();
+    }
+
+    // ── Card del gráfico de línea (sin botones: el rango es global) ───────────
+    private JComponent construirCardGrafico() {
+        JPanel card = new JPanel(new BorderLayout(0, 9));
+        card.setBackground(GalaxTheme.FONDO_PANEL);
+        card.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(GalaxTheme.BORDE, 1, true),
+            new EmptyBorder(12, 14, 12, 14)));
+        card.setAlignmentX(Component.LEFT_ALIGNMENT);
+        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 250));
+
+        lblChartTitulo = new JLabel("Ventas de la semana");
+        lblChartTitulo.setFont(GalaxTheme.FUENTE_BODY_BOLD);
+        lblChartTitulo.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
+        card.add(lblChartTitulo, BorderLayout.NORTH);
+
+        chartContainer = new JPanel(new BorderLayout());
+        chartContainer.setBackground(GalaxTheme.FONDO_PANEL);
+        chartContainer.setPreferredSize(new Dimension(640, 175));
+        card.add(chartContainer, BorderLayout.CENTER);
+        return card;
     }
 
     private JComponent graficoLinea(SerieKpis s) {
@@ -182,13 +208,17 @@ public class ResumenVentasPanel extends JPanel {
     }
 
     // ── Fila media: métodos de pago (dona) + productos más vendidos ───────────
-    private JComponent construirFilaMedia(PanelMes mes) {
+    private JComponent construirFilaMedia() {
         JPanel fila = new JPanel(new GridLayout(1, 2, 11, 0));
         fila.setOpaque(false);
         fila.setAlignmentX(Component.LEFT_ALIGNMENT);
         fila.setMaximumSize(new Dimension(Integer.MAX_VALUE, 200));
-        fila.add(construirMetodosPago(mes.metodosPago));
-        fila.add(construirTopProductos(mes.topProductos));
+        metodosContainer = new JPanel(new BorderLayout());
+        metodosContainer.setOpaque(false);
+        topContainer = new JPanel(new BorderLayout());
+        topContainer.setOpaque(false);
+        fila.add(metodosContainer);
+        fila.add(topContainer);
         return fila;
     }
 
@@ -211,7 +241,7 @@ public class ResumenVentasPanel extends JPanel {
         JPanel contenido = new JPanel(new BorderLayout());
         contenido.setOpaque(false);
         contenido.add(leyenda, BorderLayout.NORTH);
-        contenido.add(total == 0 ? placeholder("Sin ventas este mes.") : donaMetodos(metodos), BorderLayout.CENTER);
+        contenido.add(total == 0 ? placeholder("Sin ventas en el rango.") : donaMetodos(metodos), BorderLayout.CENTER);
         card.add(contenido, BorderLayout.CENTER);
         return card;
     }
@@ -234,14 +264,13 @@ public class ResumenVentasPanel extends JPanel {
 
     private JComponent construirTopProductos(List<TopProducto> top) {
         JPanel card = cardBlanca("Productos más vendidos");
+        if (top.isEmpty()) {
+            card.add(placeholder("Sin ventas en el rango."), BorderLayout.CENTER);
+            return card;
+        }
         JPanel lista = new JPanel();
         lista.setLayout(new BoxLayout(lista, BoxLayout.Y_AXIS));
         lista.setOpaque(false);
-
-        if (top.isEmpty()) {
-            card.add(placeholder("Sin ventas este mes."), BorderLayout.CENTER);
-            return card;
-        }
         double max = top.get(0).monto.doubleValue();
         for (TopProducto p : top) {
             JPanel fila = new JPanel(new BorderLayout());
@@ -267,7 +296,7 @@ public class ResumenVentasPanel extends JPanel {
         return card;
     }
 
-    // ── Avance de meta ─────────────────────────────────────────────────────────
+    // ── Avance de meta (del mes en curso) ─────────────────────────────────────
     private JComponent construirMeta(PanelMes mes) {
         JPanel card = new JPanel(new BorderLayout(0, 7));
         card.setBackground(GalaxTheme.FONDO_PANEL);
@@ -295,10 +324,10 @@ public class ResumenVentasPanel extends JPanel {
 
         double pct = mes.metaObjetivo.doubleValue() == 0 ? 0
             : mes.metaAlcanzado.doubleValue() / mes.metaObjetivo.doubleValue() * 100;
-        JLabel rango = new JLabel(Fmt.solesMiles(mes.metaAlcanzado) + " de " + Fmt.solesMiles(mes.metaObjetivo));
-        rango.setFont(GalaxTheme.FUENTE_CAPTION);
-        rango.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
-        top.add(rango, BorderLayout.EAST);
+        JLabel rangoLbl = new JLabel(Fmt.solesMiles(mes.metaAlcanzado) + " de " + Fmt.solesMiles(mes.metaObjetivo));
+        rangoLbl.setFont(GalaxTheme.FUENTE_CAPTION);
+        rangoLbl.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
+        top.add(rangoLbl, BorderLayout.EAST);
         card.add(top, BorderLayout.NORTH);
 
         JComponent barra = Componentes.barra(pct, BURDEOS);
@@ -326,7 +355,6 @@ public class ResumenVentasPanel extends JPanel {
         JLabel t = new JLabel(titulo);
         t.setFont(GalaxTheme.FUENTE_BODY_BOLD);
         t.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
-        // título arriba; el contenido lo añade el llamador en BorderLayout.CENTER
         card.add(t, BorderLayout.NORTH);
         return card;
     }
