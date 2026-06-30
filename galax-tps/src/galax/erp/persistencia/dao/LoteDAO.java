@@ -112,6 +112,76 @@ public class LoteDAO extends BaseDAO {
         return lista;
     }
 
+    // ── Lecturas FEFO (vendible vs vencido) — base del bloqueo del POS ────────
+
+    /** Suma del stock en lotes ACTIVO con stock (vencidos o no): &gt; 0 indica que el producto usa lotes. */
+    public int stockEnLotes(Connection conn, int idProducto) throws SQLException {
+        String sql = "SELECT COALESCE(SUM(stock_lote),0) FROM lote "
+                   + "WHERE id_producto = ? AND estado = 'ACTIVO' AND stock_lote > 0";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, idProducto);
+            try (ResultSet rs = ps.executeQuery()) { rs.next(); return rs.getInt(1); }
+        }
+    }
+
+    /** Stock VENDIBLE por FEFO: lotes ACTIVO, con stock y NO vencidos (fecha_vencimiento &gt;= hoy). */
+    public int stockVendible(Connection conn, int idProducto) throws SQLException {
+        String sql = "SELECT COALESCE(SUM(stock_lote),0) FROM lote "
+                   + "WHERE id_producto = ? AND estado = 'ACTIVO' AND stock_lote > 0 "
+                   + "AND fecha_vencimiento >= CURRENT_DATE";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, idProducto);
+            try (ResultSet rs = ps.executeQuery()) { rs.next(); return rs.getInt(1); }
+        }
+    }
+
+    /** Lotes VENDIBLES (ACTIVO, con stock, no vencidos) en orden FEFO: vence primero, sale primero. */
+    public List<Lote> listarVendiblesFEFO(Connection conn, int idProducto) throws SQLException {
+        List<Lote> lista = new ArrayList<>();
+        String sql = "SELECT " + COLS + " FROM lote "
+                   + "WHERE id_producto = ? AND estado = 'ACTIVO' AND stock_lote > 0 "
+                   + "AND fecha_vencimiento >= CURRENT_DATE ORDER BY fecha_vencimiento ASC";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, idProducto);
+            try (ResultSet rs = ps.executeQuery()) { while (rs.next()) lista.add(mapear(rs)); }
+        }
+        return lista;
+    }
+
+    /** Lote vencido más antiguo con stock (para el aviso de bloqueo FEFO), o null. */
+    public Lote loteVencidoMasAntiguo(Connection conn, int idProducto) throws SQLException {
+        String sql = "SELECT " + COLS + " FROM lote "
+                   + "WHERE id_producto = ? AND estado = 'ACTIVO' AND stock_lote > 0 "
+                   + "AND fecha_vencimiento < CURRENT_DATE ORDER BY fecha_vencimiento ASC LIMIT 1";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, idProducto);
+            try (ResultSet rs = ps.executeQuery()) { return rs.next() ? mapear(rs) : null; }
+        }
+    }
+
+    /** Resumen FEFO para el aviso de bloqueo: stock total en lotes, en vencidos y vendible. */
+    public ResumenFEFO resumenFEFO(Connection conn, int idProducto) throws SQLException {
+        String sql = "SELECT COALESCE(SUM(stock_lote),0) total, "
+                   + "COALESCE(SUM(stock_lote) FILTER (WHERE fecha_vencimiento < CURRENT_DATE),0) vencidos, "
+                   + "COALESCE(SUM(stock_lote) FILTER (WHERE fecha_vencimiento >= CURRENT_DATE),0) vendible "
+                   + "FROM lote WHERE id_producto = ? AND estado = 'ACTIVO' AND stock_lote > 0";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, idProducto);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return new ResumenFEFO(rs.getInt("total"), rs.getInt("vencidos"), rs.getInt("vendible"));
+            }
+        }
+    }
+
+    /** Desglose del stock en lotes de un producto (para el aviso de venta bloqueada por FEFO). */
+    public static class ResumenFEFO {
+        public final int total, enVencidos, vendible;
+        public ResumenFEFO(int total, int enVencidos, int vendible) {
+            this.total = total; this.enVencidos = enVencidos; this.vendible = vendible;
+        }
+    }
+
     // ── Escrituras ───────────────────────────────────────────────────────────
 
     /**

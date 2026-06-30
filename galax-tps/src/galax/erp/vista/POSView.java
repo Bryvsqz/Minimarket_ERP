@@ -58,6 +58,9 @@ public class POSView extends JFrame {
     private int puntosCanjeados = 0;
     private BigDecimal descuentoPuntos = BigDecimal.ZERO;
 
+    // Lote FEFO previsto por producto (perecibles), para la sublínea informativa de la tabla
+    private final java.util.Map<Integer, String> loteFEFOInfo = new java.util.HashMap<>();
+
     private static final DateTimeFormatter FMT_HORA = DateTimeFormatter.ofPattern("HH:mm:ss");
 
     public POSView(String token) {
@@ -439,8 +442,11 @@ public class POSView extends JFrame {
         if (codigo.isEmpty()) return;
         VentaController.ResultadoOperacion r = VentaController.escanearProducto(token, ventaActiva, items, codigo);
         if (r.fueExitoso()) {
+            recordarLoteFEFO(r.getDato());
             refrescarTabla();
             mostrarMensajeExito(r.getMensaje());
+        } else if (r.getEstado() == VentaController.ResultadoOperacion.Estado.BLOQUEO_FEFO) {
+            mostrarBloqueoFEFO((VentaController.InfoBloqueoFEFO) r.getDato());
         } else {
             mostrarMensajeError(r.getMensaje());
         }
@@ -455,7 +461,9 @@ public class POSView extends JFrame {
         Producto p = d.getSeleccionado();
         if (p == null) { campoEscaneo.requestFocusInWindow(); return; }
         VentaController.ResultadoOperacion r = VentaController.agregarProductoManual(token, items, p.getId(), 1);
-        if (r.fueExitoso()) { refrescarTabla(); mostrarMensajeExito(r.getMensaje()); }
+        if (r.fueExitoso()) { recordarLoteFEFO(r.getDato()); refrescarTabla(); mostrarMensajeExito(r.getMensaje()); }
+        else if (r.getEstado() == VentaController.ResultadoOperacion.Estado.BLOQUEO_FEFO)
+            mostrarBloqueoFEFO((VentaController.InfoBloqueoFEFO) r.getDato());
         else mostrarMensajeError(r.getMensaje());
         campoEscaneo.requestFocusInWindow();
     }
@@ -548,7 +556,7 @@ public class POSView extends JFrame {
             BigDecimal descMonto = bruto.subtract(sub);
             modeloTabla.addRow(new Object[]{
                 i + 1,
-                it.getNombreProducto(),
+                nombreConLote(it),
                 it.getCantidad(),
                 String.format("S/ %.2f", it.getPrecioUnitario()),
                 it.getDescuento().compareTo(BigDecimal.ZERO) == 0
@@ -607,6 +615,7 @@ public class POSView extends JFrame {
         ventaActiva = nuevaVenta();
         puntosCanjeados = 0;
         descuentoPuntos = BigDecimal.ZERO;
+        loteFEFOInfo.clear();
         setClienteActual(null);
         refrescarTabla();
         mostrarMensajeExito("Listo para la siguiente venta.");
@@ -663,6 +672,39 @@ public class POSView extends JFrame {
         b.setAlignmentX(Component.LEFT_ALIGNMENT);
         b.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
         return b;
+    }
+
+    /** Guarda la descripción del lote FEFO previsto del producto recién agregado (perecibles). */
+    private void recordarLoteFEFO(Object dato) {
+        if (!(dato instanceof ItemVenta)) return;
+        int idProd = ((ItemVenta) dato).getIdProducto();
+        String info = VentaController.descripcionLoteFEFO(token, idProd);
+        if (info != null) loteFEFOInfo.put(idProd, info);
+    }
+
+    /** Nombre del producto con una sublínea de lote FEFO (si aplica) para la celda de la tabla. */
+    private String nombreConLote(ItemVenta it) {
+        String info = loteFEFOInfo.get(it.getIdProducto());
+        if (info == null) return it.getNombreProducto();
+        return "<html>" + it.getNombreProducto()
+            + "<br><span style='color:#6C757D;font-size:9px;'>" + info + "</span></html>";
+    }
+
+    /** Aviso de venta bloqueada por lote vencido (espejo pos_bloqueo_fefo). */
+    private void mostrarBloqueoFEFO(VentaController.InfoBloqueoFEFO info) {
+        String fecha = info.fechaVencimiento != null
+            ? info.fechaVencimiento.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")) : "—";
+        String msg = "<html><body style='width:330px;font-family:Segoe UI;'>"
+            + "<b>No se puede vender: lote vencido.</b><br><br>"
+            + "Producto: <b>" + info.nombreProducto + "</b><br>"
+            + "Lote " + info.numeroLoteVencido + " &middot; venci&oacute; el " + fecha + "<br><br>"
+            + "Stock total: " + info.stockTotal + " u &nbsp;&middot;&nbsp; en vencidos: " + info.enVencidos
+            + " u &nbsp;&middot;&nbsp; vendible (FEFO): <b>" + info.vendible + " u</b><br><br>"
+            + "Por la regla FEFO y seguridad alimentaria no se puede vender un lote vencido. "
+            + "Avisa al encargado de inventario para darlo de baja (Inventario &rsaquo; Bajas)."
+            + "</body></html>";
+        JOptionPane.showMessageDialog(this, msg, "Venta bloqueada · lote vencido", JOptionPane.ERROR_MESSAGE);
+        mostrarMensajeError("Venta bloqueada: " + info.nombreProducto + " solo tiene lotes vencidos.");
     }
 
     private void mostrarMensajeExito(String msg) {

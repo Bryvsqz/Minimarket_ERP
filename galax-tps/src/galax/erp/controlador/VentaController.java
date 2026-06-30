@@ -26,7 +26,7 @@ public class VentaController {
 
     public static class ResultadoOperacion {
         public enum Estado {
-            EXITO, NO_AUTORIZADO, DATO_INVALIDO, NO_ENCONTRADO, ERROR_SISTEMA
+            EXITO, NO_AUTORIZADO, DATO_INVALIDO, NO_ENCONTRADO, ERROR_SISTEMA, BLOQUEO_FEFO
         }
 
         private final Estado estado;
@@ -55,6 +55,7 @@ public class VentaController {
     private static final ParametroDAO        parametroDAO = new ParametroDAO();
     private static final ClienteDAO          clienteDAO   = new ClienteDAO();
     private static final MovimientoPuntosDAO movPuntosDAO = new MovimientoPuntosDAO();
+    private static final LoteDAO             loteDAO      = new LoteDAO();
 
     // ====================================================================
     //   Helpers de cálculo (sin BD — operan solo en memoria)
@@ -99,11 +100,14 @@ public class VentaController {
                 if (p.getPrecioVenta() == null)
                     return new ResultadoOperacion(ResultadoOperacion.Estado.DATO_INVALIDO,
                         "Precio no configurado para este producto.", null);
+                ResultadoOperacion bloqueo = chequearBloqueoFEFO(conn, p);
+                if (bloqueo != null) return bloqueo;
                 int yaEnTicket = cantidadEnTicket(items, p.getId());
-                if (p.getStock() - yaEnTicket <= 0)
+                int disponible = disponibleReal(conn, p);
+                if (disponible - yaEnTicket <= 0)
                     return new ResultadoOperacion(ResultadoOperacion.Estado.DATO_INVALIDO,
                         "Sin stock disponible para " + p.getNombre()
-                        + ". Stock: " + p.getStock() + ", en ticket: " + yaEnTicket, null);
+                        + ". Disponible: " + disponible + ", en ticket: " + yaEnTicket, null);
 
                 ItemVenta item = crearItem(p, 1);
                 agregarOAcumularItem(items, item);
@@ -147,8 +151,10 @@ public class VentaController {
                 Producto p = productoDAO.buscarPorId(conn, idProducto);
                 if (p == null || !Producto.ESTADO_ACTIVO.equals(p.getEstado()))
                     return new ResultadoOperacion(ResultadoOperacion.Estado.NO_ENCONTRADO, "Producto no disponible.", null);
+                ResultadoOperacion bloqueo = chequearBloqueoFEFO(conn, p);
+                if (bloqueo != null) return bloqueo;
                 int yaEnTicket = cantidadEnTicket(items, p.getId());
-                int disponible = p.getStock() - yaEnTicket;
+                int disponible = disponibleReal(conn, p) - yaEnTicket;
                 if (cantidad > disponible)
                     return new ResultadoOperacion(ResultadoOperacion.Estado.DATO_INVALIDO,
                         "Stock insuficiente. Disponible: " + disponible, null);
@@ -182,10 +188,11 @@ public class VentaController {
                 if (p == null)
                     return new ResultadoOperacion(ResultadoOperacion.Estado.NO_ENCONTRADO,
                         "El producto ya no existe.", null);
+                int disp = disponibleReal(conn, p);
                 int enOtras = cantidadEnTicket(items, p.getId()) - item.getCantidad();
-                if (enOtras + nuevaCantidad > p.getStock())
+                if (enOtras + nuevaCantidad > disp)
                     return new ResultadoOperacion(ResultadoOperacion.Estado.DATO_INVALIDO,
-                        "Stock insuficiente. Disponible: " + (p.getStock() - enOtras), null);
+                        "Stock insuficiente. Disponible: " + (disp - enOtras), null);
                 item.setCantidad(nuevaCantidad);
                 return new ResultadoOperacion(ResultadoOperacion.Estado.EXITO,
                     p.getNombre() + " → " + nuevaCantidad + " und.", item);
@@ -206,6 +213,23 @@ public class VentaController {
         try {
             return BaseDAO.enTransaccion(productoDAO::listarActivos);
         } catch (Exception e) { return new ArrayList<>(); }
+    }
+
+    /** Descripción corta del lote FEFO más próximo (no vencido) de un perecible, o null. */
+    public static String descripcionLoteFEFO(String token, int idProducto) {
+        if (!GestorSesion.esValido(token)) return null;
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                Producto p = productoDAO.buscarPorId(conn, idProducto);
+                if (p == null || !p.isEsPerecible()) return null;
+                List<Lote> lotes = loteDAO.listarVendiblesFEFO(conn, idProducto);
+                if (lotes.isEmpty()) return null;
+                Lote l = lotes.get(0);
+                return "Lote " + l.getNumeroLote() + " · vence "
+                    + l.getFechaVencimiento().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yy"))
+                    + " · FEFO";
+            });
+        } catch (Exception e) { return null; }
     }
 
     public static ResultadoOperacion eliminarProductos(String token, List<ItemVenta> items, int[] indices) {
@@ -297,6 +321,20 @@ public class VentaController {
         }
     }
 
+    /** Datos para el aviso de venta bloqueada por lote vencido (espejo pos_bloqueo_fefo). */
+    public static class InfoBloqueoFEFO {
+        public final String nombreProducto;
+        public final int stockTotal, enVencidos, vendible;
+        public final String numeroLoteVencido;
+        public final java.time.LocalDate fechaVencimiento;
+        public InfoBloqueoFEFO(String nombre, LoteDAO.ResumenFEFO r, Lote loteVencido) {
+            this.nombreProducto = nombre;
+            this.stockTotal = r.total; this.enVencidos = r.enVencidos; this.vendible = r.vendible;
+            this.numeroLoteVencido = loteVencido != null ? loteVencido.getNumeroLote() : "—";
+            this.fechaVencimiento = loteVencido != null ? loteVencido.getFechaVencimiento() : null;
+        }
+    }
+
     // ── Núcleo transaccional del cobro ──────────────────────────────────────
     private static ResultadoOperacion finalizarCobro(Venta venta, List<ItemVenta> items,
                                                       BigDecimal montoPagado, BigDecimal vuelto,
@@ -318,9 +356,34 @@ public class VentaController {
                 // 2. Persistir cabecera de venta
                 int idVenta = ventaDAO.crearConIdGenerado(conn, venta);
 
-                // 3. Asignar idVenta a cada item y persistir el lote
-                for (ItemVenta i : items) i.setIdVenta(idVenta);
-                itemDAO.crearLote(conn, items);
+                // 3. Expandir por lote (FEFO) los ítems de perecibles con lotes: la línea se
+                //    parte en una sublínea por lote (vence primero, sale primero) y se descuenta
+                //    stock_lote. Los demás ítems se persisten tal cual.
+                List<ItemVenta> itemsPersistir = new ArrayList<>();
+                for (ItemVenta it : items) {
+                    Producto p = productoDAO.buscarPorId(conn, it.getIdProducto());
+                    boolean usaFEFO = p != null && p.isEsPerecible()
+                        && loteDAO.stockEnLotes(conn, p.getId()) > 0;
+                    if (usaFEFO) {
+                        int restante = it.getCantidad();
+                        for (Lote l : loteDAO.listarVendiblesFEFO(conn, it.getIdProducto())) {
+                            if (restante <= 0) break;
+                            int tomar = Math.min(restante, l.getStockLote());
+                            if (tomar <= 0) continue;
+                            ItemVenta sub = clonarItem(it, tomar);
+                            sub.setIdLote(l.getId());
+                            itemsPersistir.add(sub);
+                            loteDAO.descontarStock(conn, l.getId(), tomar);
+                            restante -= tomar;
+                        }
+                        if (restante > 0)
+                            throw new java.sql.SQLException("Stock FEFO insuficiente para " + p.getNombre());
+                    } else {
+                        itemsPersistir.add(it);
+                    }
+                }
+                for (ItemVenta i : itemsPersistir) i.setIdVenta(idVenta);
+                itemDAO.crearLote(conn, itemsPersistir);
 
                 // 4. Descontar stock y registrar movimientos de auditoría
                 for (ItemVenta item : items) {
@@ -411,6 +474,40 @@ public class VentaController {
     }
 
     // ── Helpers internos ────────────────────────────────────────────────────
+    /** Disponible real: vendible-no-vencido si el perecible usa lotes; si no, stock global. */
+    private static int disponibleReal(java.sql.Connection conn, Producto p) throws java.sql.SQLException {
+        if (p.isEsPerecible() && loteDAO.stockEnLotes(conn, p.getId()) > 0)
+            return loteDAO.stockVendible(conn, p.getId());
+        return p.getStock();
+    }
+
+    /**
+     * Si el perecible usa lotes pero todo su stock está vencido (vendible = 0), devuelve un
+     * ResultadoOperacion BLOQUEO_FEFO con los datos del aviso; si no aplica, null.
+     */
+    private static ResultadoOperacion chequearBloqueoFEFO(java.sql.Connection conn, Producto p) throws java.sql.SQLException {
+        if (!p.isEsPerecible()) return null;
+        if (loteDAO.stockEnLotes(conn, p.getId()) <= 0) return null; // perecible sin lotes → stock global
+        if (loteDAO.stockVendible(conn, p.getId()) > 0) return null;  // hay lote vendible
+        LoteDAO.ResumenFEFO rf = loteDAO.resumenFEFO(conn, p.getId());
+        Lote venc = loteDAO.loteVencidoMasAntiguo(conn, p.getId());
+        return new ResultadoOperacion(ResultadoOperacion.Estado.BLOQUEO_FEFO,
+            "Venta bloqueada: " + p.getNombre() + " solo tiene lotes vencidos.",
+            new InfoBloqueoFEFO(p.getNombre(), rf, venc));
+    }
+
+    /** Copia un ítem con otra cantidad (para partir una línea por lote en el cobro FEFO). */
+    private static ItemVenta clonarItem(ItemVenta base, int cantidad) {
+        ItemVenta c = new ItemVenta();
+        c.setIdProducto(base.getIdProducto());
+        c.setNombreProducto(base.getNombreProducto());
+        c.setCantidad(cantidad);
+        c.setPrecioUnitario(base.getPrecioUnitario());
+        c.setDescuento(base.getDescuento());
+        if (base.getIdPromocion() != null) c.setIdPromocion(base.getIdPromocion());
+        return c;
+    }
+
     private static ItemVenta crearItem(Producto p, int cantidad) {
         ItemVenta item = new ItemVenta();
         item.setIdProducto(p.getId());
