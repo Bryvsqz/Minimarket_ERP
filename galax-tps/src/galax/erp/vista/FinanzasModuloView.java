@@ -31,6 +31,7 @@ public class FinanzasModuloView extends JPanel {
 
     private final JPanel contenido = new JPanel(new CardLayout());
     private JLabel breadcrumbResto;
+    private PestanasModulo pestanas;
 
     public FinanzasModuloView(String token, Usuario usuario, Runnable irADashboard) {
         setLayout(new BorderLayout());
@@ -76,7 +77,7 @@ public class FinanzasModuloView extends JPanel {
         norte.add(bc);
         norte.add(Box.createRigidArea(new Dimension(0, 8)));
 
-        PestanasModulo pestanas = new PestanasModulo(NOMBRES, (i, nombre) -> mostrar(i));
+        pestanas = new PestanasModulo(NOMBRES, (i, nombre) -> mostrar(i));
         pestanas.setAlignmentX(Component.LEFT_ALIGNMENT);
         norte.add(pestanas);
         norte.add(Box.createRigidArea(new Dimension(0, 13)));
@@ -87,6 +88,12 @@ public class FinanzasModuloView extends JPanel {
         ((CardLayout) contenido.getLayout()).show(contenido, CLAVES[indice]);
         if (breadcrumbResto != null)
             breadcrumbResto.setText("  ›  Finanzas / Contabilidad  ›  " + NOMBRES[indice]);
+    }
+
+    /** Navegación programática (desde el dashboard general u otro módulo). */
+    public void irAPestana(int indice) {
+        pestanas.marcar(indice);
+        mostrar(indice);
     }
 
     /** Construye un panel de pestaña aislando fallos: si uno revienta, no tumba el módulo. */

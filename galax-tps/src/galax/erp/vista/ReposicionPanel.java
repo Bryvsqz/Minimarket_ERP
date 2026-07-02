@@ -154,20 +154,15 @@ public class ReposicionPanel extends JPanel {
     }
 
     private void generarOC() {
-        List<String> seleccion = new ArrayList<>();
+        int n = 0;
         for (int r = 0; r < modelo.getRowCount(); r++)
-            if (Boolean.TRUE.equals(modelo.getValueAt(r, 0)) && filas.get(r).sugerido > 0)
-                seleccion.add(filas.get(r).nombre + " (" + filas.get(r).sugerido + " u.)");
-        if (seleccion.isEmpty()) {
+            if (Boolean.TRUE.equals(modelo.getValueAt(r, 0)) && filas.get(r).sugerido > 0) n++;
+        if (n == 0) {
             mostrarInfo("Marque al menos un producto con sugerencia para generar la orden.");
             return;
         }
-        String detalle = String.join("\n  · ", seleccion);
-        int op = JOptionPane.showConfirmDialog(this,
-            "Se sugieren " + seleccion.size() + " producto(s) para reposición:\n\n  · " + detalle
-            + "\n\nLa orden de compra se crea en el módulo Compras. ¿Ir a Compras ahora?",
-            "Generar orden de compra", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
-        if (op == JOptionPane.YES_OPTION && irACompras != null) irACompras.run();
+        // La orden se crea en el módulo Compras: aterriza directo en "Órdenes de compra".
+        if (irACompras != null) irACompras.run();
     }
 
     /** Consumo semanal: entero si es alto, con un decimal si es de baja rotación (evita "0/sem"). */

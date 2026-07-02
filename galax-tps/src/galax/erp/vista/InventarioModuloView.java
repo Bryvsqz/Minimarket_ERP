@@ -29,6 +29,7 @@ public class InventarioModuloView extends JPanel {
 
     private final JPanel contenido = new JPanel(new CardLayout());
     private JLabel breadcrumbResto;
+    private PestanasModulo pestanas;
     /** Referencia al dashboard para refrescar su reposición al volver a la pestaña. */
     private ResumenInventarioPanel resumenPanel;
 
@@ -84,7 +85,7 @@ public class InventarioModuloView extends JPanel {
         norte.add(bc);
         norte.add(Box.createRigidArea(new Dimension(0, 8)));
 
-        PestanasModulo pestanas = new PestanasModulo(NOMBRES, (i, nombre) -> mostrar(i));
+        pestanas = new PestanasModulo(NOMBRES, (i, nombre) -> mostrar(i));
         pestanas.setAlignmentX(Component.LEFT_ALIGNMENT);
         norte.add(pestanas);
         norte.add(Box.createRigidArea(new Dimension(0, 13)));
@@ -98,6 +99,12 @@ public class InventarioModuloView extends JPanel {
         // Al volver al dashboard, recalcula la reposición con la config vigente (puede
         // haber cambiado en la pestaña Reposición): así ambas vistas siempre coinciden.
         if (indice == 0 && resumenPanel != null) resumenPanel.refrescarReposicion();
+    }
+
+    /** Navegación programática (desde el dashboard general u otro módulo). */
+    public void irAPestana(int indice) {
+        pestanas.marcar(indice);
+        mostrar(indice);
     }
 
     /** Construye un panel de pestaña aislando fallos: si uno revienta, no tumba el módulo. */

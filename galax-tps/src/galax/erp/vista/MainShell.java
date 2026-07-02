@@ -34,6 +34,13 @@ public class MainShell extends JFrame {
     private final JPanel contenido = new JPanel(new CardLayout());
     private final List<NavButton> navButtons = new ArrayList<>();
 
+    // Instancias de los módulos: permiten la navegación programática módulo+pestaña
+    // (dashboard general y saltos entre módulos, p. ej. Reposición → Órdenes de compra).
+    private VentasModuloView ventasView;
+    private InventarioModuloView inventarioView;
+    private ComprasModuloView comprasView;
+    private FinanzasModuloView finanzasView;
+
     public MainShell(String token, Usuario usuario) {
         this.token = token;
         this.usuario = usuario;
@@ -164,6 +171,15 @@ public class MainShell extends JFrame {
         }
     }
 
+    /** Navega a un módulo dejando activa una pestaña concreta. */
+    private void navegar(String clave, int pestana) {
+        seleccionar(clave);
+        if ("ventas".equals(clave)     && ventasView     != null) ventasView.irAPestana(pestana);
+        if ("inventario".equals(clave) && inventarioView != null) inventarioView.irAPestana(pestana);
+        if ("compras".equals(clave)    && comprasView    != null) comprasView.irAPestana(pestana);
+        if ("finanzas".equals(clave)   && finanzasView   != null) finanzasView.irAPestana(pestana);
+    }
+
     // ==================================================================
     //   Paneles (CardLayout)
     // ==================================================================
@@ -172,20 +188,24 @@ public class MainShell extends JFrame {
         contenido.add(new DashboardGeneralPanel(usuario), "dashboard");
 
         // Ventas / CRM: vista de módulo con pestañas dentro de la shell (M1).
-        contenido.add(new VentasModuloView(token, usuario, () -> seleccionar("dashboard")), "ventas");
+        ventasView = new VentasModuloView(token, usuario, () -> seleccionar("dashboard"));
+        contenido.add(ventasView, "ventas");
 
         // Inventario / Almacén: vista de módulo con pestañas dentro de la shell (M2).
-        // El botón "Generar OC" de Reposición navega al módulo Compras.
-        contenido.add(new InventarioModuloView(token, usuario,
-            () -> seleccionar("dashboard"), () -> seleccionar("compras")), "inventario");
+        // El botón "Generar OC" de Reposición aterriza directo en "Órdenes de compra".
+        inventarioView = new InventarioModuloView(token, usuario,
+            () -> seleccionar("dashboard"), () -> navegar("compras", 2));
+        contenido.add(inventarioView, "inventario");
 
         // Compras / Aprovisionamiento: vista de módulo con pestañas dentro de la shell (M3).
         // La bandeja de aprobación del Gerente vive dentro de "Órdenes de compra".
-        contenido.add(new ComprasModuloView(token, usuario, () -> seleccionar("dashboard")), "compras");
+        comprasView = new ComprasModuloView(token, usuario, () -> seleccionar("dashboard"));
+        contenido.add(comprasView, "compras");
 
         // Finanzas / Contabilidad: vista de módulo con pestañas dentro de la shell (M4).
         // Incluye los reportes derivados (Libros y Fiscal) como pestañas propias.
-        contenido.add(new FinanzasModuloView(token, usuario, () -> seleccionar("dashboard")), "finanzas");
+        finanzasView = new FinanzasModuloView(token, usuario, () -> seleccionar("dashboard"));
+        contenido.add(finanzasView, "finanzas");
 
         contenido.add(new DashboardModuloPanel("Recursos Humanos",
             "Empleados, asistencia, planilla y evaluación de desempeño",
