@@ -51,9 +51,7 @@ public class ComprasController {
     private static final CuentaPorPagarDAO    cxpDAO    = new CuentaPorPagarDAO();
     private static final PagoDAO              pagoDAO   = new PagoDAO();
     private static final ProductoDAO          prodDAO   = new ProductoDAO();
-    private static final LoteDAO              loteDAO   = new LoteDAO();
     private static final ParametroDAO         paramDAO  = new ParametroDAO();
-    private static final MovimientoStockDAO   movDAO    = new MovimientoStockDAO();
 
     // ── Parámetro: umbral de aprobación de OC ────────────────────────────────
 
@@ -228,7 +226,13 @@ public class ComprasController {
                     : OrdenCompra.APROBADA;
                 oc.setTotal(total);
                 ocDAO.actualizarTotal(conn, oc.getId(), total);
-                ocDAO.actualizarEstado(conn, oc.getId(), estadoFinal);
+                // El CHECK del esquema exige quién y cuándo en toda OC APROBADA: la
+                // auto-aprobación bajo umbral registra al creador como resolutor.
+                if (estadoFinal.equals(OrdenCompra.APROBADA))
+                    ocDAO.registrarResolucion(conn, oc.getId(), estadoFinal, usuario.getId(),
+                        "Aprobación automática (total dentro del umbral)");
+                else
+                    ocDAO.actualizarEstado(conn, oc.getId(), estadoFinal);
                 oc.setEstado(estadoFinal);
 
                 String msg = "OC-" + oc.getId() + " creada";
@@ -253,6 +257,7 @@ public class ComprasController {
             return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
                 "Sin autorización para editar órdenes.");
         try {
+            Usuario usuario = GestorSesion.getUsuario(token);
             BigDecimal umbral = obtenerUmbral();
             return BaseDAO.enTransaccion(conn -> {
                 OrdenCompra oc = ocDAO.buscarPorId(conn, idOrden);
@@ -281,7 +286,12 @@ public class ComprasController {
                 String estadoFinal = total.compareTo(umbral) > 0
                     ? OrdenCompra.PENDIENTE_APROBACION : OrdenCompra.APROBADA;
                 ocDAO.actualizarTotal(conn, idOrden, total);
-                ocDAO.actualizarEstado(conn, idOrden, estadoFinal);
+                // Mismo tratamiento que crearOrden: la auto-aprobación debe cumplir el CHECK.
+                if (estadoFinal.equals(OrdenCompra.APROBADA))
+                    ocDAO.registrarResolucion(conn, idOrden, estadoFinal, usuario.getId(),
+                        "Aprobación automática (total dentro del umbral)");
+                else
+                    ocDAO.actualizarEstado(conn, idOrden, estadoFinal);
                 return ResultadoCompras.ok("Orden actualizada. Nuevo total: S/ " + total.setScale(2) + ".");
             });
         } catch (Exception e) {
@@ -374,21 +384,12 @@ public class ComprasController {
                     Producto prod = prodDAO.buscarPorId(conn, lr.idProducto);
                     if (prod == null) continue;
 
-                    // 2a. Lote si perecible
-                    Integer idLote = null;
-                    if (prod.isEsPerecible()) {
-                        if (lr.numeroLote == null || lr.numeroLote.isBlank() || lr.fechaVencimiento == null)
-                            throw new java.sql.SQLException(
-                                "Producto perecible \"" + prod.getNombre() + "\" requiere lote y fecha de vencimiento.");
-                        Lote lote = new Lote();
-                        lote.setIdProducto(lr.idProducto);
-                        lote.setNumeroLote(lr.numeroLote.trim());
-                        lote.setFechaVencimiento(lr.fechaVencimiento);
-                        lote.setStockLote(lr.cantidadRecibida);
-                        lote.setCostoUnitario(lr.costoUnitario);
-                        loteDAO.crearConIdGenerado(conn, lote);
-                        idLote = lote.getId();
-                    }
+                    // 2a. Núcleo compartido de entrada de stock (lote si perecible +
+                    //     stock + costo promedio + movimiento_stock): mismo efecto que
+                    //     el ingreso directo de M2 (InventarioController).
+                    Integer idLote = InventarioController.aplicarEntradaStock(conn, prod,
+                        lr.cantidadRecibida, lr.costoUnitario, lr.numeroLote,
+                        lr.fechaVencimiento, usuario, "OC-" + idOrden);
 
                     // 2b. Detalle recepción
                     DetalleRecepcion dr = new DetalleRecepcion();
@@ -399,35 +400,7 @@ public class ComprasController {
                     dr.setCostoUnitario(lr.costoUnitario);
                     drecDAO.crear(conn, dr);
 
-                    // 2c. Incrementar stock + actualizar costo promedio
-                    int stockAnterior = prod.getStock();
-                    int stockNuevo    = stockAnterior + lr.cantidadRecibida;
-                    if (lr.costoUnitario.signum() > 0) {
-                        BigDecimal totalAnterior = prod.getCostoPromedio()
-                            .multiply(BigDecimal.valueOf(stockAnterior));
-                        BigDecimal totalNuevo = lr.costoUnitario
-                            .multiply(BigDecimal.valueOf(lr.cantidadRecibida));
-                        BigDecimal nuevoCosto = totalAnterior.add(totalNuevo)
-                            .divide(BigDecimal.valueOf(stockNuevo), 4, java.math.RoundingMode.HALF_UP);
-                        prod.setCostoPromedio(nuevoCosto);
-                    }
-                    prod.setStock(stockNuevo);
-                    prodDAO.actualizar(conn, prod);
-
-                    // 2d. Movimiento de stock INGRESO
-                    MovimientoStock mov = new MovimientoStock();
-                    mov.setIdProducto(lr.idProducto);
-                    mov.setNombreProducto(prod.getNombre());
-                    mov.setTipo(MovimientoStock.TIPO_INGRESO);
-                    mov.setStockAnterior(stockAnterior);
-                    mov.setStockNuevo(stockNuevo);
-                    mov.setPrecioCompraUnit(lr.costoUnitario);
-                    mov.setIdUsuario(usuario.getId());
-                    mov.setNombreUsuario(usuario.getUsuario());
-                    mov.setReferencia("OC-" + idOrden);
-                    movDAO.crear(conn, mov);
-
-                    // 2e. Actualizar cantidad_recibida en detalle_oc
+                    // 2c. Actualizar cantidad_recibida en detalle_oc
                     docDAO.incrementarCantidadRecibida(conn, lr.idDetalleOC, lr.cantidadRecibida);
                     totalRecibido += lr.cantidadRecibida;
                 }
@@ -454,6 +427,10 @@ public class ComprasController {
                 return ResultadoCompras.ok("Recepción registrada (" + totalRecibido + " u.) — OC queda en " + nuevoEstadoOC + ".", rec);
             });
         } catch (Exception e) {
+            // La validación de la entrada de stock llega envuelta: recuperar el mensaje limpio.
+            if (e.getCause() instanceof InventarioController.EntradaInvalidaException)
+                return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                    e.getCause().getMessage());
             return ResultadoCompras.error(ResultadoCompras.Estado.ERROR_SISTEMA,
                 "Error al registrar la recepción: " + e.getMessage());
         }

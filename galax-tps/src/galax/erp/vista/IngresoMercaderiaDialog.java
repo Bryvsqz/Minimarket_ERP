@@ -20,9 +20,13 @@ import java.time.format.DateTimeParseException;
 import java.util.List;
 
 /**
- * IngresoMercaderiaDialog — registro de ingreso de mercadería con soporte de lote y
- * vencimiento (Must RF-INV-01). Espejo de galax_ingreso_mercaderia_lote.html: modal
- * compacto de una sola columna. La búsqueda de producto es EN VIVO (autocompletar).
+ * IngresoMercaderiaDialog — registro de ingreso DIRECTO de mercadería (sin orden de
+ * compra: carga inicial, compra de contado, ajuste) con soporte de lote y vencimiento
+ * (Must RF-INV-01). Espejo de galax_ingreso_mercaderia_lote.html: modal compacto de
+ * una sola columna. La búsqueda de producto es EN VIVO (autocompletar).
+ *
+ * Las entradas que provienen de una OC se registran en Compras › Recepción (RF-COM-03),
+ * que comparte el mismo núcleo de entrada de stock (InventarioController.aplicarEntradaStock).
  *
  * Se abre desde la pestaña "Lotes"; al confirmar se cierra y el llamador recarga los
  * lotes. Si el producto es perecible, aparece el bloque de lote + vencimiento con su
@@ -49,7 +53,7 @@ public class IngresoMercaderiaDialog extends JDialog {
     private Producto productoActual;
 
     public IngresoMercaderiaDialog(Window owner, String token) {
-        super(owner, "Registrar ingreso de mercadería", ModalityType.APPLICATION_MODAL);
+        super(owner, "Registrar ingreso directo (sin orden)", ModalityType.APPLICATION_MODAL);
         this.token = token;
         this.categorias = InventarioController.listarCategorias(token);
         this.buscador = new ProductoAutocompletar(
@@ -72,6 +76,14 @@ public class IngresoMercaderiaDialog extends JDialog {
         cuerpo.setLayout(new BoxLayout(cuerpo, BoxLayout.Y_AXIS));
         cuerpo.setBackground(GalaxTheme.FONDO_PANEL);
         cuerpo.setBorder(new EmptyBorder(16, 18, 10, 18));
+
+        // Aclara el canal: este diálogo es para entradas SIN orden de compra.
+        JLabel notaCanal = new JLabel("Entrada sin orden de compra · si la mercadería viene de una OC, regístrala en Compras › Recepción.");
+        notaCanal.setFont(GalaxTheme.FUENTE_CAPTION);
+        notaCanal.setForeground(GalaxTheme.TEXTO_TERCIARIO);
+        notaCanal.setAlignmentX(Component.LEFT_ALIGNMENT);
+        notaCanal.setBorder(new EmptyBorder(0, 0, 10, 3));
+        cuerpo.add(notaCanal);
 
         // Producto (búsqueda en vivo)
         cuerpo.add(etiqueta("Producto *"));

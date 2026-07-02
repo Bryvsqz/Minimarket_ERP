@@ -26,6 +26,64 @@ nuevos. No son dos sistemas.
 
 La lógica de negocio vive en el controlador, **nunca** en la vista (igual que el TPS).
 
+## Progreso (actualizado 2026-07-02)
+
+**Hecho y verificado** (compila + smoke + render offscreen contra la BD):
+- **M0** — cimientos: shell RBAC de 3 niveles, login+token con rol GERENTE, gestión de
+  usuarios, dashboards navegables.
+- **M1 · Ventas / CRM + POS** — migrado al patrón de PESTAÑAS in-shell (`VentasModuloView`):
+  Resumen · Ventas · Clientes · Promociones · Fidelización · Metas + POS del cajero.
+- **M2 · Inventario / Almacén** — migrado al patrón de pestañas in-shell (commit `b1c9984`,
+  `InventarioModuloView`): Resumen · Catálogo · Lotes · Valorización · Bajas · Reposición.
+  Valorización con **fecha de corte histórica** (stock reconstruido del audit trail
+  `movimiento_stock`), reposición con **config compartida** con el dashboard.
+- **M3 · Compras / Aprovisionamiento** — migrado al patrón de pestañas in-shell
+  (`ComprasModuloView`): Resumen (dashboard real: KPIs + compras por rango + OC por estado
+  + gasto por proveedor + CxP próximas) · Proveedores · Órdenes de compra · Recepción ·
+  Cuentas por pagar. La **bandeja de aprobación del Gerente vive DENTRO de "Órdenes de
+  compra"** (lista única con acciones por rol: Aprobar/Rechazar sobre PENDIENTE_APROBACION
+  + filtro rápido "Por aprobar"). La pestaña **Recepción** (RF-COM-03) es la worklist de
+  OCs recibibles que abre `RecepcionMercaderiaDialog` (transaccional). Backend nuevo:
+  `ComprasDAO` + `ComprasConsultaController` (solo lectura). Jubilados los JFrames
+  `ProveedoresView`, `OrdenesCompraView`, `AprobacionOrdenesView`, `CuentasPorPagarView`;
+  sus modales viven como diálogos top-level (`ProveedorEditorDialog`,
+  `OrdenCompraEditorDialog`, `RecepcionMercaderiaDialog`, `PagoCxPDialog`).
+- **M4 · Finanzas / Contabilidad** — migrado al patrón de pestañas in-shell
+  (`FinanzasModuloView`, 7 pestañas): Resumen (dashboard real: KPIs del mes + ingresos vs.
+  egresos por rango + composición del gasto + mini estado de resultados + barra de
+  presupuesto) · Estado de resultados · Gastos · Flujo de caja · Presupuesto · **Libros** ·
+  **Fiscal**. Los 4 tabs del viejo `FinanzasView` (jubilado) son ahora paneles autónomos
+  con su propio `PeriodoSelector`. **Agregados de nota (contabilidad DERIVADA, sin doble
+  partida):** Libros = libro de ventas (tickets de ventas COBRADAS) + libro de compras
+  (recepciones) con base/IGV derivados del total; Fiscal = IGV (débito vs. crédito fiscal,
+  saldo a pagar/a favor), renta estimada y balance simplificado + utilidad neta + ROI/ROE.
+  Tasas en `parametro` (`tasa_igv`, `tasa_renta`; defaults 18 % y 29.5 %).
+- **Dedup del núcleo de entrada de stock** — `InventarioController.aplicarEntradaStock`
+  (lote si perecible + stock + costo promedio ponderado + `movimiento_stock`) es ahora el
+  ÚNICO camino de entrada: lo usan el ingreso directo de M2 (rotulado "Ingreso directo
+  (sin orden)") y la recepción de M3. **Fix de paso:** la auto-aprobación de OC bajo el
+  umbral ahora registra resolutor y fecha (`registrarResolucion`) — antes violaba el CHECK
+  de `orden_compra`.
+
+**Patrón vigente** (M1/M2 lo fijan; M3–M5 deben adoptarlo):
+- Navegación por **pestañas dentro de la MISMA shell** con
+  `galax.erp.vista.componentes.PestanasModulo` + **breadcrumb** ("Dashboard › Módulo ›
+  Pestaña"). Un `XxxModuloView` (JPanel) reemplaza al `DashboardModuloPanel` genérico en
+  `MainShell`. **NO abrir ventanas para navegar**; los diálogos modales se reservan para
+  edición/registro (nuevo, editar, ingreso, baja, pago…).
+- Reutilizar `Componentes` (kpiPlano, pill, barra, estilizarTabla), `Fmt` (formato es-PE),
+  `PanelColumna` (scroll vertical sin recorte a la derecha) y **XChart** para los dashboards.
+- El **Resumen** de cada módulo es su dashboard real (KPIs + gráficos), no un placeholder.
+- **Referencia a copiar:** `VentasModuloView` / `InventarioModuloView` y sus paneles de pestaña
+  (`ResumenInventarioPanel`, `ValorizacionPanel`, `ReposicionPanel`, `CatalogoPanel`, …).
+
+**Pendiente — backend/vistas YA EXISTEN como JFrames en el patrón VIEJO → migrar:**
+- **M5 · RR.HH.** sigue registrado en `MainShell` con `DashboardModuloPanel` +
+  `accionesRRHH()` que abre el JFrame `RrhhView` (y `UsuariosView`). Sus DAOs/POJOs/
+  controlador están hechos. Falta crear `RrhhModuloView` con pestañas (Resumen · Empleados
+  · Asistencia · Planilla · Evaluación [+ Usuarios]), reconectar los 4 tabs de `RrhhView`
+  como paneles de pestaña y jubilar el JFrame (conservando los diálogos de edición).
+
 ## Estado al iniciar (2026-06-26)
 
 - **TPS terminado** (Java Swing, MVC, **sin Maven/Gradle**), hoy en `galax.*`
@@ -129,19 +187,34 @@ Al terminar un módulo → `git commit` → `/compact` → siguiente.
   `galax_reposicion_sugerencia`.
 - **POJOs:** Producto, Lote, MovimientoStock, BajaInventario, Categoria.
 
-### M3 · Compras / Aprovisionamiento  *(todo nuevo)*
-- `galax_proveedores_lista`, `galax_proveedor_dialogo_edicion`, `galax_ordenes_compra_lista`,
-  `galax_orden_compra_editor`, `galax_aprobacion_ordenes_bandeja`,
-  `galax_aprobacion_orden_detalle`, `galax_recepcion_mercaderia`,
-  `galax_cuentas_pagar_lista`, `galax_pago_cxp`.
-- **POJOs:** Proveedor, ProductoProveedor, OrdenCompra, DetalleOrdenCompra, Recepcion,
-  DetalleRecepcion, CuentaPorPagar, Pago. La **recepción** es transaccional (stock + lote +
-  detalle OC + cuenta por pagar). Aprobación del Gerente sobre el umbral (parámetro).
+### M3 · Compras / Aprovisionamiento  *(✅ MIGRADO a pestañas — ver Progreso)*
+- **Hecho:** `ComprasModuloView` con pestañas **Resumen** (dashboard real) · **Proveedores** ·
+  **Órdenes de compra** (con la bandeja de aprobación del Gerente integrada como acciones por
+  rol) · **Recepción** (worklist de OCs recibibles → `RecepcionMercaderiaDialog`,
+  transaccional) · **Cuentas por pagar**. Backend de consulta: `ComprasDAO` +
+  `ComprasConsultaController`. Aprobación del Gerente sobre el **umbral** (parámetro
+  `umbral_aprobacion_oc`); la auto-aprobación bajo umbral registra resolutor y fecha.
+- Mockups cubiertos: `galax_dashboard_modulo_compras`, `galax_proveedores_lista`,
+  `galax_proveedor_dialogo_edicion`, `galax_ordenes_compra_lista`, `galax_orden_compra_editor`,
+  `galax_aprobacion_ordenes_bandeja`, `galax_aprobacion_orden_detalle`,
+  `galax_recepcion_mercaderia`, `galax_cuentas_pagar_lista`, `galax_pago_cxp`.
 
-### M4 · Finanzas / Contabilidad  *(todo nuevo)*
-- `galax_estado_resultados_margen` (usa la vista `vw_margen_item`), `galax_gastos_lista`,
-  `galax_gasto_registro`, `galax_flujo_caja`, `galax_presupuesto_ejecucion`.
-- **POJOs:** Gasto, Presupuesto.
+### M4 · Finanzas / Contabilidad  *(✅ MIGRADO a pestañas + AGREGADOS — ver Progreso)*
+- **Hecho:** `FinanzasModuloView` con 7 pestañas: **Resumen** (dashboard real) · **Estado de
+  resultados** · **Gastos** · **Flujo de caja** · **Presupuesto** · **Libros** · **Fiscal**.
+  Mockups cubiertos: `galax_dashboard_modulo_finanzas`, `galax_estado_resultados_margen`,
+  `galax_gastos_lista`, `galax_gasto_registro`, `galax_flujo_caja`,
+  `galax_presupuesto_ejecucion`.
+- **Agregados implementados** (contabilidad DERIVADA; sin libro mayor / doble partida):
+  1. **Libros** (pestaña): libro de ventas + libro de compras con base/IGV derivados y
+     totales de ingresos/egresos del período.
+  2. **Fiscal** (pestaña): IGV (débito vs. crédito fiscal, saldo a pagar/a favor) + renta
+     estimada + balance simplificado, utilidad neta, ROI/ROE. Tasas en `parametro`.
+  3. **Pendiente (opcional):** cuentas por cobrar en cuotas (espejo de CxP) — requiere
+     tablas nuevas; descartado por ahora para no tocar el esquema.
+  > **Facturación local + IGV** (numeración boleta/factura) es también un agregado de nota,
+  > pero **extiende el módulo Ventas** (POS), no Finanzas; las APIs RENIEC/SUNAT quedan como
+  > opcional final. Ver la memoria `project-erp-alcance-opcionales` para la lista completa.
 
 ### M5 · Recursos Humanos  *(todo nuevo)*
 - `galax_empleados_lista`, `galax_empleado_dialogo_edicion`, `galax_asistencia_control`,

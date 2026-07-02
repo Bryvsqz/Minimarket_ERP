@@ -179,25 +179,13 @@ public class MainShell extends JFrame {
         contenido.add(new InventarioModuloView(token, usuario,
             () -> seleccionar("dashboard"), () -> seleccionar("compras")), "inventario");
 
-        contenido.add(new DashboardModuloPanel("Compras / Aprovisionamiento",
-            "Proveedores, órdenes de compra, recepción y cuentas por pagar",
-            Componentes.filaKpis(
-                Componentes.kpiCard("Compras del mes", "—", "Total comprado", Tono.NEUTRO),
-                Componentes.kpiCard("OC por aprobar", "—", "Sobre el umbral", Tono.ADVERTENCIA),
-                Componentes.kpiCard("Proveedores activos", "—", "En el maestro", Tono.NEUTRO),
-                Componentes.kpiCard("Cuentas por pagar", "—", "Saldo pendiente", Tono.NEUTRO)),
-            "Compras del período",
-            new String[]{"Proveedores", "Órdenes de compra", "Recepción"}, accionesCompras()), "compras");
+        // Compras / Aprovisionamiento: vista de módulo con pestañas dentro de la shell (M3).
+        // La bandeja de aprobación del Gerente vive dentro de "Órdenes de compra".
+        contenido.add(new ComprasModuloView(token, usuario, () -> seleccionar("dashboard")), "compras");
 
-        contenido.add(new DashboardModuloPanel("Finanzas / Contabilidad",
-            "Estado de resultados, gastos, flujo de caja y presupuesto",
-            Componentes.filaKpis(
-                Componentes.kpiCard("Ingresos del mes", "—", "Ventas netas", Tono.NEUTRO),
-                Componentes.kpiCard("Margen bruto", "—", "Ingresos - costo", Tono.EXITO),
-                Componentes.kpiCard("Gastos operativos", "—", "Del período", Tono.ADVERTENCIA),
-                Componentes.kpiCard("Resultado del mes", "—", "Utilidad / pérdida", Tono.NEUTRO)),
-            "Ingresos vs. Egresos",
-            new String[]{"Estado de resultados", "Gastos", "Presupuesto"}, accionesFinanzas()), "finanzas");
+        // Finanzas / Contabilidad: vista de módulo con pestañas dentro de la shell (M4).
+        // Incluye los reportes derivados (Libros y Fiscal) como pestañas propias.
+        contenido.add(new FinanzasModuloView(token, usuario, () -> seleccionar("dashboard")), "finanzas");
 
         contenido.add(new DashboardModuloPanel("Recursos Humanos",
             "Empleados, asistencia, planilla y evaluación de desempeño",
@@ -208,47 +196,6 @@ public class MainShell extends JFrame {
                 Componentes.kpiCard("Evaluaciones pend.", "—", "Por revisar", Tono.ADVERTENCIA)),
             "Costo de planilla",
             new String[]{"Empleados", "Asistencia", "Planilla"}, accionesRRHH()), "rrhh");
-    }
-
-    /** Acciones rápidas del módulo Compras (M3 operativo). */
-    private JComponent accionesCompras() {
-        JPanel wrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        wrap.setOpaque(false);
-
-        if (usuario.esAdministrador()) {
-            JButton btnProv = GalaxTheme.botonSecundario("Proveedores");
-            btnProv.addActionListener(e -> new ProveedoresView(token).setVisible(true));
-            wrap.add(btnProv);
-        }
-
-        if (usuario.esAdministrador() || usuario.esGerente()) {
-            JButton btnOC = GalaxTheme.botonSecundario("Órdenes de compra");
-            btnOC.addActionListener(e -> new OrdenesCompraView(token).setVisible(true));
-            wrap.add(btnOC);
-
-            JButton btnCxP = GalaxTheme.botonSecundario("Cuentas por pagar");
-            btnCxP.addActionListener(e -> new CuentasPorPagarView(token).setVisible(true));
-            wrap.add(btnCxP);
-        }
-
-        if (usuario.esGerente()) {
-            JButton btnAprob = GalaxTheme.botonPrimario("Aprobar órdenes");
-            btnAprob.addActionListener(e -> new AprobacionOrdenesView(token).setVisible(true));
-            wrap.add(btnAprob);
-        }
-
-        return wrap;
-    }
-
-    /** Acciones rápidas del módulo Finanzas (M4 operativo). */
-    private JComponent accionesFinanzas() {
-        JPanel wrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        wrap.setOpaque(false);
-
-        JButton btnFinanzas = GalaxTheme.botonPrimario("Abrir Finanzas");
-        btnFinanzas.addActionListener(e -> new FinanzasView(token).setVisible(true));
-        wrap.add(btnFinanzas);
-        return wrap;
     }
 
     /** Acciones rápidas del módulo RR. HH. (M5 operativo). */

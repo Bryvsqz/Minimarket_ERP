@@ -170,6 +170,14 @@ public final class Componentes {
      * una métrica grande. Sin barra lateral de color (se usa en el Resumen de módulo).
      */
     public static JPanel kpiPlano(String titulo, String metrica) {
+        return kpiPlano(titulo, metrica, GalaxTheme.TEXTO_PRINCIPAL);
+    }
+
+    /**
+     * Variante con color de métrica, para los KPIs que el mockup destaca
+     * (p. ej. "OC por aprobar" en burgundy, "Resultado del mes" en verde).
+     */
+    public static JPanel kpiPlano(String titulo, String metrica, Color colorMetrica) {
         JPanel card = new JPanel(new BorderLayout()) {
             @Override protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
@@ -191,7 +199,7 @@ public final class Componentes {
 
         JLabel m = new JLabel(metrica);
         m.setFont(new Font("Segoe UI", Font.BOLD, 18));
-        m.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
+        m.setForeground(colorMetrica);
         m.setBorder(new EmptyBorder(0, 0, 0, 3));
 
         card.add(t, BorderLayout.NORTH);

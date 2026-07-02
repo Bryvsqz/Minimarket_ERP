@@ -9,8 +9,10 @@ import java.util.List;
 
 /**
  * FinanzasDAO — consultas de solo lectura para el módulo Finanzas (M4).
- * Alimenta: estado de resultados (RF-FIN-01), flujo de caja (RF-FIN-03).
- * No modifica datos: todos los INSERT/UPDATE van por GastoDAO/PresupuestoDAO.
+ * Alimenta: estado de resultados (RF-FIN-01), flujo de caja (RF-FIN-03), el
+ * dashboard del módulo (serie de ingresos vs. egresos) y los reportes derivados
+ * (libro de ventas, libro de compras). No modifica datos: todos los
+ * INSERT/UPDATE van por GastoDAO/PresupuestoDAO.
  */
 public class FinanzasDAO extends BaseDAO {
 
@@ -139,6 +141,146 @@ public class FinanzasDAO extends BaseDAO {
                 rs.next();
                 return rs.getBigDecimal(1);
             }
+        }
+    }
+
+    // ── Dashboard: serie ingresos vs. egresos por rango ──────────────────────
+
+    /** Punto (fecha, monto) de un flujo de caja, para la serie del dashboard. */
+    public static class PuntoFlujo {
+        public final java.time.LocalDateTime fecha;
+        public final BigDecimal monto;
+        public PuntoFlujo(java.time.LocalDateTime fecha, BigDecimal monto) {
+            this.fecha = fecha; this.monto = monto;
+        }
+    }
+
+    /** Ingresos por ventas COBRADAS en el rango [desde, hasta). */
+    public List<PuntoFlujo> puntosIngresos(Connection conn, java.time.LocalDateTime desde,
+                                           java.time.LocalDateTime hasta) throws SQLException {
+        String sql = "SELECT fecha_hora, total FROM venta " +
+                     "WHERE estado = 'COBRADA' AND fecha_hora >= ? AND fecha_hora < ? ORDER BY fecha_hora";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setTimestamp(1, java.sql.Timestamp.valueOf(desde));
+            ps.setTimestamp(2, java.sql.Timestamp.valueOf(hasta));
+            try (ResultSet rs = ps.executeQuery()) {
+                List<PuntoFlujo> lista = new ArrayList<>();
+                while (rs.next())
+                    lista.add(new PuntoFlujo(rs.getTimestamp(1).toLocalDateTime(), rs.getBigDecimal(2)));
+                return lista;
+            }
+        }
+    }
+
+    /**
+     * Egresos de caja en el rango: pagos de CxP + gastos operativos (ambas tablas
+     * guardan la fecha como DATE; se llevan a las 00:00 para agrupar por período).
+     */
+    public List<PuntoFlujo> puntosEgresos(Connection conn, java.time.LocalDateTime desde,
+                                          java.time.LocalDateTime hasta) throws SQLException {
+        String sql = "SELECT fecha, monto FROM pago WHERE fecha >= ? AND fecha < ? " +
+                     "UNION ALL " +
+                     "SELECT fecha, monto FROM gasto WHERE fecha >= ? AND fecha < ? " +
+                     "ORDER BY 1";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setDate(1, java.sql.Date.valueOf(desde.toLocalDate()));
+            ps.setDate(2, java.sql.Date.valueOf(hasta.toLocalDate()));
+            ps.setDate(3, java.sql.Date.valueOf(desde.toLocalDate()));
+            ps.setDate(4, java.sql.Date.valueOf(hasta.toLocalDate()));
+            try (ResultSet rs = ps.executeQuery()) {
+                List<PuntoFlujo> lista = new ArrayList<>();
+                while (rs.next())
+                    lista.add(new PuntoFlujo(rs.getDate(1).toLocalDate().atStartOfDay(),
+                                             rs.getBigDecimal(2)));
+                return lista;
+            }
+        }
+    }
+
+    // ── Libros contables derivados (agregado de nota) ────────────────────────
+
+    /** Fila del libro de ventas: una venta cobrada con su ticket y cliente. */
+    public static class FilaLibroVenta {
+        public final java.time.LocalDateTime fecha;
+        public final String comprobante;   // correlativo GLX-… (o "—" si no emitió ticket)
+        public final String cliente;       // razón/nombre o "Público general"
+        public final BigDecimal total;
+        public FilaLibroVenta(java.time.LocalDateTime fecha, String comprobante,
+                              String cliente, BigDecimal total) {
+            this.fecha = fecha; this.comprobante = comprobante;
+            this.cliente = cliente; this.total = total;
+        }
+    }
+
+    public List<FilaLibroVenta> libroVentas(Connection conn, String periodo) throws SQLException {
+        String sql = "SELECT v.fecha_hora, t.correlativo, c.nombres_apellidos AS cliente, v.total " +
+                     "FROM venta v " +
+                     "LEFT JOIN ticket t ON t.id_venta = v.id_venta " +
+                     "LEFT JOIN cliente c ON c.id_cliente = v.id_cliente " +
+                     "WHERE v.estado = 'COBRADA' AND TO_CHAR(v.fecha_hora, 'YYYY-MM') = ? " +
+                     "ORDER BY v.fecha_hora";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, periodo);
+            try (ResultSet rs = ps.executeQuery()) {
+                List<FilaLibroVenta> lista = new ArrayList<>();
+                while (rs.next())
+                    lista.add(new FilaLibroVenta(
+                        rs.getTimestamp("fecha_hora").toLocalDateTime(),
+                        rs.getString("correlativo") != null ? rs.getString("correlativo") : "—",
+                        rs.getString("cliente") != null ? rs.getString("cliente") : "Público general",
+                        rs.getBigDecimal("total")));
+                return lista;
+            }
+        }
+    }
+
+    /** Fila del libro de compras: una recepción de mercadería con su proveedor. */
+    public static class FilaLibroCompra {
+        public final java.time.LocalDateTime fecha;
+        public final String ruc;
+        public final String proveedor;
+        public final String referencia;    // "OC-n / REC-m"
+        public final BigDecimal total;     // suma de líneas recibidas a costo
+        public FilaLibroCompra(java.time.LocalDateTime fecha, String ruc, String proveedor,
+                               String referencia, BigDecimal total) {
+            this.fecha = fecha; this.ruc = ruc; this.proveedor = proveedor;
+            this.referencia = referencia; this.total = total;
+        }
+    }
+
+    public List<FilaLibroCompra> libroCompras(Connection conn, String periodo) throws SQLException {
+        String sql = "SELECT r.fecha_hora, pr.ruc, pr.razon_social, r.id_recepcion, r.id_orden, " +
+                     "  COALESCE(SUM(dr.cantidad_recibida * dr.costo_unitario), 0) AS total " +
+                     "FROM recepcion r " +
+                     "JOIN orden_compra oc ON oc.id_orden = r.id_orden " +
+                     "JOIN proveedor pr ON pr.id_proveedor = oc.id_proveedor " +
+                     "LEFT JOIN detalle_recepcion dr ON dr.id_recepcion = r.id_recepcion " +
+                     "WHERE TO_CHAR(r.fecha_hora, 'YYYY-MM') = ? " +
+                     "GROUP BY r.fecha_hora, pr.ruc, pr.razon_social, r.id_recepcion, r.id_orden " +
+                     "ORDER BY r.fecha_hora";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, periodo);
+            try (ResultSet rs = ps.executeQuery()) {
+                List<FilaLibroCompra> lista = new ArrayList<>();
+                while (rs.next())
+                    lista.add(new FilaLibroCompra(
+                        rs.getTimestamp("fecha_hora").toLocalDateTime(),
+                        rs.getString("ruc"),
+                        rs.getString("razon_social"),
+                        "OC-" + rs.getInt("id_orden") + " / REC-" + rs.getInt("id_recepcion"),
+                        rs.getBigDecimal("total")));
+                return lista;
+            }
+        }
+    }
+
+    /** Saldo pendiente total de las cuentas por pagar (pasivo del balance simplificado). */
+    public BigDecimal saldoTotalCxP(Connection conn) throws SQLException {
+        String sql = "SELECT COALESCE(SUM(saldo), 0) FROM cuenta_por_pagar WHERE estado <> 'PAGADA'";
+        try (PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            rs.next();
+            return rs.getBigDecimal(1);
         }
     }
 }

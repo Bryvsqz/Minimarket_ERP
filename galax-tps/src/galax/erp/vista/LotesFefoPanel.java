@@ -92,7 +92,8 @@ public class LotesFefoPanel extends JPanel {
         acciones.add(chkSoloAlertas);
         acciones.add(btnRef);
         if (puedeIngresar) {
-            JButton btnIngreso = GalaxTheme.botonPrimario("Registrar ingreso");
+            JButton btnIngreso = GalaxTheme.botonPrimario("Ingreso directo");
+            btnIngreso.setToolTipText("Entrada sin orden de compra; si viene de una OC, use Compras › Recepción");
             btnIngreso.addActionListener(e -> abrirIngreso());
             acciones.add(btnIngreso);
         }

@@ -142,7 +142,28 @@ componentes (tablas maestro-detalle, selector de productos):
 - [x] 6. Estado de resultados / margen · `RF-FIN-01`
 - [x] 7. Maestro de empleados · `RF-RH-01`
 
-## Estado
+## Estado de implementación (código)
+
+_Actualizado: 2026-07-02._ Patrón vigente: navegación por **pestañas dentro de la shell**
+(`PestanasModulo` + breadcrumb), un `XxxModuloView` por módulo; los diálogos modales se
+reservan para edición/registro. Ver `docs/Continuar_ERP_Modulos.md`.
+
+- **M0 cimientos** (shell RBAC, login+token, usuarios, dashboards): ✅ hecho.
+- **M1 Ventas / CRM + POS**: ✅ hecho y migrado a pestañas (`VentasModuloView`).
+- **M2 Inventario / Almacén**: ✅ hecho y migrado a pestañas (`InventarioModuloView`,
+  commit `b1c9984`): Resumen · Catálogo · Lotes · Valorización (fecha de corte histórica) ·
+  Bajas · Reposición.
+- **M3 Compras**: ✅ hecho y migrado a pestañas (`ComprasModuloView`): Resumen (dashboard
+  real) · Proveedores · Órdenes de compra (bandeja de aprobación del Gerente integrada
+  como acciones por rol) · Recepción (RF-COM-03, worklist + diálogo transaccional) ·
+  Cuentas por pagar. JFrames jubilados; modales promovidos a diálogos top-level.
+- **M4 Finanzas**: ✅ hecho y migrado a pestañas (`FinanzasModuloView`, 7 pestañas):
+  Resumen (dashboard real) · Estado de resultados · Gastos · Flujo de caja · Presupuesto ·
+  **Libros** (libro de ventas/compras con base+IGV derivados) · **Fiscal** (IGV
+  débito/crédito, renta estimada, balance simplificado + ROI/ROE). `FinanzasView` jubilado.
+- **M5 RR.HH.**: ⏳ hecho como `RrhhView` (JFrame); **falta migrar** a pestañas.
+
+## Estado (diseño)
 
 _Última actualización: 2026-06-24._
 

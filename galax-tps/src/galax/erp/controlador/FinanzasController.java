@@ -4,22 +4,36 @@ import galax.erp.dominio.Gasto;
 import galax.erp.dominio.Presupuesto;
 import galax.erp.persistencia.BaseDAO;
 import galax.erp.persistencia.dao.FinanzasDAO;
+import galax.erp.persistencia.dao.FinanzasDAO.FilaLibroCompra;
+import galax.erp.persistencia.dao.FinanzasDAO.FilaLibroVenta;
+import galax.erp.persistencia.dao.FinanzasDAO.PuntoFlujo;
 import galax.erp.persistencia.dao.GastoDAO;
+import galax.erp.persistencia.dao.ParametroDAO;
 import galax.erp.persistencia.dao.PresupuestoDAO;
+import galax.erp.persistencia.dao.ProductoDAO;
 import galax.erp.seguridad.GestorSesion;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * FinanzasController — lógica de negocio del módulo Finanzas / Contabilidad (M4).
  * Cubre: estado de resultados (RF-FIN-01), gastos operativos (RF-FIN-02),
- * flujo de caja (RF-FIN-03) y presupuesto vs. ejecución (RF-FIN-04).
+ * flujo de caja (RF-FIN-03), presupuesto vs. ejecución (RF-FIN-04) y los
+ * reportes DERIVADOS de los datos ya capturados (libros de ventas/compras,
+ * informe de IGV, renta estimada e indicadores financieros). Sin doble partida:
+ * la contabilidad se deriva, no se asienta.
  */
 public class FinanzasController {
 
@@ -48,6 +62,23 @@ public class FinanzasController {
     private static final GastoDAO       gastoDAO  = new GastoDAO();
     private static final PresupuestoDAO presDAO   = new PresupuestoDAO();
     private static final FinanzasDAO    finDAO    = new FinanzasDAO();
+    private static final ParametroDAO   paramDAO  = new ParametroDAO();
+    private static final ProductoDAO    prodDAO   = new ProductoDAO();
+
+    // ── Tasas fiscales (parámetros con default si no están sembrados) ────────
+
+    private static final BigDecimal IGV_DEFAULT   = new BigDecimal("0.18");   // IGV Perú 18 %
+    private static final BigDecimal RENTA_DEFAULT = new BigDecimal("0.295");  // renta 29.5 %
+
+    public static BigDecimal tasaIgv() {
+        try { return BaseDAO.enTransaccion(conn -> paramDAO.buscarDecimal(conn, "tasa_igv")); }
+        catch (Exception e) { return IGV_DEFAULT; }
+    }
+
+    public static BigDecimal tasaRenta() {
+        try { return BaseDAO.enTransaccion(conn -> paramDAO.buscarDecimal(conn, "tasa_renta")); }
+        catch (Exception e) { return RENTA_DEFAULT; }
+    }
 
     // ── Períodos disponibles ──────────────────────────────────────────────────
 
@@ -287,5 +318,261 @@ public class FinanzasController {
             return ResultadoFinanzas.error(ResultadoFinanzas.Estado.ERROR_SISTEMA,
                 "Error al guardar presupuesto: " + e.getMessage());
         }
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
+    //  Dashboard del módulo: serie ingresos vs. egresos por rango
+    // ══════════════════════════════════════════════════════════════════════
+
+    public static final String DIA = "DIA", SEMANA = "SEMANA", MES = "MES",
+                               ANIO = "ANIO", HIST = "HIST";
+
+    private static final String[] DIAS  = {"Lun","Mar","Mié","Jue","Vie","Sáb","Dom"};
+    private static final String[] MESES = {"Ene","Feb","Mar","Abr","May","Jun",
+                                           "Jul","Ago","Sep","Oct","Nov","Dic"};
+
+    /** Serie del gráfico "Ingresos vs. egresos" (mismos cubos para ambas curvas). */
+    public static class SerieFlujo {
+        public final List<String> labels;
+        public final List<Double> ingresos;
+        public final List<Double> egresos;
+        SerieFlujo(List<String> labels, List<Double> ingresos, List<Double> egresos) {
+            this.labels = labels; this.ingresos = ingresos; this.egresos = egresos;
+        }
+    }
+
+    public static SerieFlujo serieIngresosEgresos(String token, String rango) {
+        if (!GestorSesion.esValido(token))
+            return new SerieFlujo(new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+        final LocalDateTime desde = inicioDe(rango);
+        final LocalDateTime hasta = finDe(rango);
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                List<PuntoFlujo> ing = finDAO.puntosIngresos(conn, desde, hasta);
+                List<PuntoFlujo> egr = finDAO.puntosEgresos(conn, desde, hasta);
+                // Cubos COMPARTIDOS: primero se decide el eje con ambos flujos y luego
+                // se rellena cada curva, para que las dos series queden alineadas.
+                Map<String, Double> bIng = agrupar(rango, ing);
+                Map<String, Double> bEgr = agrupar(rango, egr);
+                java.util.LinkedHashSet<String> ejes = new java.util.LinkedHashSet<>();
+                ejes.addAll(bIng.keySet());
+                ejes.addAll(bEgr.keySet());
+                List<String> labels = new ArrayList<>(ejes);
+                List<Double> vIng = new ArrayList<>(), vEgr = new ArrayList<>();
+                for (String l : labels) {
+                    vIng.add(bIng.getOrDefault(l, 0.0));
+                    vEgr.add(bEgr.getOrDefault(l, 0.0));
+                }
+                return new SerieFlujo(labels, vIng, vEgr);
+            });
+        } catch (Exception e) {
+            System.err.println("[Finanzas] serieIngresosEgresos: " + e.getMessage());
+            return new SerieFlujo(new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+        }
+    }
+
+    private static LocalDateTime inicioDe(String rango) {
+        LocalDate hoy = LocalDate.now();
+        switch (rango == null ? "" : rango) {
+            case SEMANA: return hoy.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).atStartOfDay();
+            case MES:    return hoy.withDayOfMonth(1).atStartOfDay();
+            case ANIO:   return hoy.withDayOfYear(1).atStartOfDay();
+            case HIST:   return LocalDate.of(2000, 1, 1).atStartOfDay();
+            default:     return hoy.atStartOfDay(); // DIA
+        }
+    }
+
+    private static LocalDateTime finDe(String rango) {
+        LocalDate hoy = LocalDate.now();
+        switch (rango == null ? "" : rango) {
+            case SEMANA: return hoy.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusDays(7).atStartOfDay();
+            case MES:    return hoy.withDayOfMonth(1).plusMonths(1).atStartOfDay();
+            case ANIO:   return hoy.withDayOfYear(1).plusYears(1).atStartOfDay();
+            case HIST:   return hoy.plusDays(1).atStartOfDay();
+            default:     return hoy.plusDays(1).atStartOfDay(); // DIA
+        }
+    }
+
+    /** Agrupa los puntos en los "cubos" del rango (misma mecánica que Ventas/Compras). */
+    private static Map<String, Double> agrupar(String rango, List<PuntoFlujo> puntos) {
+        switch (rango == null ? "" : rango) {
+            case SEMANA: {
+                LinkedHashMap<String, Double> m = new LinkedHashMap<>();
+                for (String d : DIAS) m.put(d, 0.0);
+                for (PuntoFlujo p : puntos)
+                    m.merge(DIAS[p.fecha.getDayOfWeek().getValue() - 1], p.monto.doubleValue(), Double::sum);
+                return m;
+            }
+            case MES: {
+                LinkedHashMap<String, Double> m = new LinkedHashMap<>();
+                int dim = LocalDate.now().lengthOfMonth();
+                int semanas = (int) Math.ceil(dim / 7.0);
+                for (int k = 1; k <= semanas; k++) m.put("Sem " + k, 0.0);
+                for (PuntoFlujo p : puntos)
+                    m.merge("Sem " + (((p.fecha.getDayOfMonth() - 1) / 7) + 1), p.monto.doubleValue(), Double::sum);
+                return m;
+            }
+            case ANIO: {
+                LinkedHashMap<String, Double> m = new LinkedHashMap<>();
+                for (String mes : MESES) m.put(mes, 0.0);
+                for (PuntoFlujo p : puntos)
+                    m.merge(MESES[p.fecha.getMonthValue() - 1], p.monto.doubleValue(), Double::sum);
+                return m;
+            }
+            case HIST: {
+                TreeMap<Integer, Double> porAnio = new TreeMap<>();
+                for (PuntoFlujo p : puntos)
+                    porAnio.merge(p.fecha.getYear(), p.monto.doubleValue(), Double::sum);
+                LinkedHashMap<String, Double> m = new LinkedHashMap<>();
+                for (Map.Entry<Integer, Double> e : porAnio.entrySet())
+                    m.put(String.valueOf(e.getKey()), e.getValue());
+                return m;
+            }
+            default: { // DIA — por hora observada
+                TreeMap<Integer, Double> porHora = new TreeMap<>();
+                for (PuntoFlujo p : puntos)
+                    porHora.merge(p.fecha.getHour(), p.monto.doubleValue(), Double::sum);
+                LinkedHashMap<String, Double> m = new LinkedHashMap<>();
+                if (porHora.isEmpty()) return m;
+                for (int h = porHora.firstKey(); h <= porHora.lastKey(); h++)
+                    m.put(String.format("%02dh", h), porHora.getOrDefault(h, 0.0));
+                return m;
+            }
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
+    //  Libros contables derivados (agregado de nota)
+    // ══════════════════════════════════════════════════════════════════════
+
+    /**
+     * Línea de un libro (ventas o compras) con base e IGV DERIVADOS del total:
+     * los precios del minimarket son finales (IGV incluido), así que
+     * base = total / (1 + t) e IGV = total − base.
+     */
+    public static class LineaLibro {
+        public final LocalDateTime fecha;
+        public final String documento;   // correlativo del ticket u "OC-n / REC-m"
+        public final String tercero;     // cliente o "RUC — proveedor"
+        public final BigDecimal base;
+        public final BigDecimal igv;
+        public final BigDecimal total;
+        LineaLibro(LocalDateTime fecha, String documento, String tercero,
+                   BigDecimal base, BigDecimal igv, BigDecimal total) {
+            this.fecha = fecha; this.documento = documento; this.tercero = tercero;
+            this.base = base; this.igv = igv; this.total = total;
+        }
+    }
+
+    private static LineaLibro derivar(LocalDateTime fecha, String doc, String tercero,
+                                      BigDecimal total, BigDecimal tasa) {
+        BigDecimal base = total.divide(BigDecimal.ONE.add(tasa), 2, RoundingMode.HALF_UP);
+        return new LineaLibro(fecha, doc, tercero, base, total.subtract(base), total);
+    }
+
+    public static List<LineaLibro> libroVentas(String token, String periodo) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        BigDecimal tasa = tasaIgv();
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                List<LineaLibro> lineas = new ArrayList<>();
+                for (FilaLibroVenta f : finDAO.libroVentas(conn, periodo))
+                    lineas.add(derivar(f.fecha, f.comprobante, f.cliente, f.total, tasa));
+                return lineas;
+            });
+        } catch (Exception e) { return List.of(); }
+    }
+
+    public static List<LineaLibro> libroCompras(String token, String periodo) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        BigDecimal tasa = tasaIgv();
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                List<LineaLibro> lineas = new ArrayList<>();
+                for (FilaLibroCompra f : finDAO.libroCompras(conn, periodo))
+                    lineas.add(derivar(f.fecha, f.referencia,
+                        f.ruc + " — " + f.proveedor, f.total, tasa));
+                return lineas;
+            });
+        } catch (Exception e) { return List.of(); }
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
+    //  Informes fiscales y financieros (agregado de nota; cifras derivadas)
+    // ══════════════════════════════════════════════════════════════════════
+
+    /** IGV del período: débito (ventas) vs. crédito (compras recibidas). */
+    public static class InformeIgv {
+        public final BigDecimal debitoFiscal;    // IGV de las ventas cobradas
+        public final BigDecimal creditoFiscal;   // IGV de las compras recibidas
+        public final BigDecimal tasa;
+        /** Positivo: IGV a pagar; negativo: saldo a favor. */
+        public BigDecimal saldo() { return debitoFiscal.subtract(creditoFiscal); }
+        InformeIgv(BigDecimal debito, BigDecimal credito, BigDecimal tasa) {
+            this.debitoFiscal = debito; this.creditoFiscal = credito; this.tasa = tasa;
+        }
+    }
+
+    public static InformeIgv informeIgv(String token, String periodo) {
+        List<LineaLibro> ventas  = libroVentas(token, periodo);
+        List<LineaLibro> compras = libroCompras(token, periodo);
+        BigDecimal debito  = ventas.stream().map(l -> l.igv).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal credito = compras.stream().map(l -> l.igv).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new InformeIgv(debito, credito, tasaIgv());
+    }
+
+    /**
+     * Indicadores financieros simplificados del período. Balance mínimo y honesto
+     * con lo que el sistema conoce: Activo = inventario a costo promedio; Pasivo =
+     * saldo de cuentas por pagar; Patrimonio = Activo − Pasivo. La utilidad neta
+     * descuenta la renta estimada del resultado operativo (RF-FIN-01).
+     */
+    public static class IndicadoresFinancieros {
+        public final BigDecimal activoInventario;
+        public final BigDecimal pasivoCxP;
+        public final BigDecimal resultadoOperativo;   // margen bruto − gastos (del período)
+        public final BigDecimal rentaEstimada;        // solo si el resultado es positivo
+        public final BigDecimal utilidadNeta;         // resultado − renta
+        public final BigDecimal tasaRenta;
+
+        public BigDecimal patrimonio() { return activoInventario.subtract(pasivoCxP); }
+        /** ROI = utilidad neta / activo (%); null si el activo es 0. */
+        public BigDecimal roi() {
+            if (activoInventario.signum() == 0) return null;
+            return utilidadNeta.multiply(new BigDecimal("100"))
+                .divide(activoInventario, 1, RoundingMode.HALF_UP);
+        }
+        /** ROE = utilidad neta / patrimonio (%); null si el patrimonio es <= 0. */
+        public BigDecimal roe() {
+            if (patrimonio().signum() <= 0) return null;
+            return utilidadNeta.multiply(new BigDecimal("100"))
+                .divide(patrimonio(), 1, RoundingMode.HALF_UP);
+        }
+
+        IndicadoresFinancieros(BigDecimal activo, BigDecimal pasivo,
+                               BigDecimal resultado, BigDecimal renta,
+                               BigDecimal tasaRenta) {
+            this.activoInventario = activo; this.pasivoCxP = pasivo;
+            this.resultadoOperativo = resultado; this.rentaEstimada = renta;
+            this.utilidadNeta = resultado.subtract(renta); this.tasaRenta = tasaRenta;
+        }
+    }
+
+    public static IndicadoresFinancieros indicadoresFinancieros(String token, String periodo) {
+        if (!GestorSesion.esValido(token)) return null;
+        EstadoResultados er = obtenerEstadoResultados(token, periodo);
+        if (er == null) return null;
+        BigDecimal tasa = tasaRenta();
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                BigDecimal activo = prodDAO.valorTotalInventario(conn);
+                BigDecimal pasivo = finDAO.saldoTotalCxP(conn);
+                // Renta estimada solo sobre resultado positivo (no hay crédito fiscal de pérdidas).
+                BigDecimal renta = er.resultado.signum() > 0
+                    ? er.resultado.multiply(tasa).setScale(2, RoundingMode.HALF_UP)
+                    : BigDecimal.ZERO;
+                return new IndicadoresFinancieros(activo, pasivo, er.resultado, renta, tasa);
+            });
+        } catch (Exception e) { return null; }
     }
 }
