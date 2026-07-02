@@ -1,0 +1,148 @@
+package galax.erp.vista;
+
+import galax.erp.controlador.ComprasController;
+import galax.erp.dominio.DetalleOrdenCompra;
+import galax.erp.dominio.OrdenCompra;
+import galax.erp.dominio.Proveedor;
+import galax.erp.vista.componentes.Componentes;
+import galax.util.GalaxTheme;
+
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * DetalleOcTicketDialog — detalle de una orden de compra en formato ticket
+ * compacto (texto monoespaciado de 46 columnas, misma técnica que el
+ * ComprobanteTicket del POS). Reemplaza al antiguo JOptionPane ancho.
+ */
+public class DetalleOcTicketDialog extends JDialog {
+
+    private static final int ANCHO = 46;
+    private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+
+    public DetalleOcTicketDialog(Window owner, String token, OrdenCompra oc,
+                                 Proveedor proveedor, Map<Integer, String> nombresProductos) {
+        super(owner, "Detalle de la orden", ModalityType.APPLICATION_MODAL);
+        List<DetalleOrdenCompra> detalles = ComprasController.listarDetallesOrden(token, oc.getId());
+
+        setResizable(false);
+        getContentPane().setBackground(GalaxTheme.FONDO_PANEL);
+        setLayout(new BorderLayout());
+
+        add(construirCabecera(oc), BorderLayout.NORTH);
+
+        JTextArea ta = new JTextArea(render(oc, proveedor, detalles, nombresProductos));
+        ta.setFont(GalaxTheme.FUENTE_MONO);
+        ta.setEditable(false);
+        ta.setBackground(GalaxTheme.FONDO_PANEL);
+        ta.setBorder(new EmptyBorder(10, 16, 10, 16));
+        JScrollPane sp = new JScrollPane(ta,
+            ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
+            ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        sp.setBorder(null);
+        add(sp, BorderLayout.CENTER);
+
+        JPanel pie = new JPanel(new FlowLayout(FlowLayout.RIGHT, 9, 10));
+        pie.setBackground(GalaxTheme.FONDO_PRINCIPAL);
+        pie.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, GalaxTheme.BORDE));
+        JButton btnCerrar = GalaxTheme.botonGhost("Cerrar");
+        btnCerrar.addActionListener(e -> dispose());
+        pie.add(btnCerrar);
+        add(pie, BorderLayout.SOUTH);
+
+        int alto = Math.min(560, 210 + (detalles.size() * 2 + 12) * 17);
+        setSize(430, alto);
+        setLocationRelativeTo(owner);
+    }
+
+    /** Franja burdeos + título "OC-n°" + badge de estado + cerrar. */
+    private JComponent construirCabecera(OrdenCompra oc) {
+        JPanel norte = new JPanel();
+        norte.setLayout(new BoxLayout(norte, BoxLayout.Y_AXIS));
+        norte.setBackground(GalaxTheme.FONDO_PANEL);
+
+        JPanel franja = new JPanel();
+        franja.setBackground(GalaxTheme.ACCION_PRIMARIA);
+        franja.setMaximumSize(new Dimension(Integer.MAX_VALUE, 4));
+        franja.setPreferredSize(new Dimension(10, 4));
+        norte.add(franja);
+
+        JPanel head = new JPanel(new BorderLayout());
+        head.setBackground(GalaxTheme.FONDO_PANEL);
+        head.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createMatteBorder(0, 0, 1, 0, GalaxTheme.BORDE),
+            new EmptyBorder(11, 16, 11, 16)));
+        JPanel izq = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        izq.setOpaque(false);
+        JLabel titulo = new JLabel(String.format("Orden de compra OC-%04d", oc.getId()));
+        titulo.setFont(new Font("Segoe UI", Font.PLAIN, 15));
+        titulo.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
+        izq.add(titulo);
+        izq.add(Componentes.pill(EstadosOc.etiqueta(oc.getEstado()),
+            EstadosOc.fg(oc.getEstado()), EstadosOc.bg(oc.getEstado())));
+        head.add(izq, BorderLayout.WEST);
+        JLabel cerrar = new JLabel("✕");
+        cerrar.setFont(GalaxTheme.FUENTE_BODY);
+        cerrar.setForeground(GalaxTheme.TEXTO_TERCIARIO);
+        cerrar.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        cerrar.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) { dispose(); }
+        });
+        head.add(cerrar, BorderLayout.EAST);
+        norte.add(head);
+        return norte;
+    }
+
+    /** Texto monoespaciado del ticket (46 columnas, como el comprobante del POS). */
+    private String render(OrdenCompra oc, Proveedor prov,
+                          List<DetalleOrdenCompra> detalles, Map<Integer, String> nombres) {
+        final String sep = "─".repeat(ANCHO);
+        StringBuilder sb = new StringBuilder();
+        sb.append(centrar("GALAX")).append("\n");
+        sb.append(centrar("Minimarket · Trujillo, Perú")).append("\n");
+        sb.append(centrar("ORDEN DE COMPRA")).append("\n");
+        sb.append(sep).append("\n");
+        sb.append("Orden   : ").append(String.format("OC-%04d", oc.getId())).append("\n");
+        if (oc.getFechaEmision() != null)
+            sb.append("Emitida : ").append(oc.getFechaEmision().format(FMT)).append("\n");
+        if (prov != null) {
+            sb.append("Proveedor: ").append(recortar(prov.getRazonSocial(), ANCHO - 11)).append("\n");
+            sb.append("RUC     : ").append(prov.getRuc()).append("\n");
+        }
+        sb.append("Estado  : ").append(EstadosOc.etiqueta(oc.getEstado())).append("\n");
+        sb.append(sep).append("\n");
+        sb.append(String.format("%-5s%-28s%13s", "CANT", "PRODUCTO", "SUBTOTAL")).append("\n");
+        for (DetalleOrdenCompra d : detalles) {
+            String nombre = nombres.getOrDefault(d.getIdProducto(), "Producto " + d.getIdProducto());
+            String subtotal = Fmt.dec(d.getCostoUnitario()
+                .multiply(java.math.BigDecimal.valueOf(d.getCantidad())));
+            sb.append(String.format("%-5d%-28s%13s",
+                d.getCantidad(), recortar(nombre, 27), subtotal)).append("\n");
+            sb.append(String.format("     @ %s · recibido %d/%d",
+                Fmt.dec(d.getCostoUnitario()), d.getCantidadRecibida(), d.getCantidad())).append("\n");
+        }
+        sb.append(sep).append("\n");
+        String total = Fmt.soles(oc.getTotal());
+        sb.append(String.format("%-24s%22s", "TOTAL", total)).append("\n");
+        if (oc.getObservacion() != null && !oc.getObservacion().isBlank()) {
+            sb.append(sep).append("\n");
+            sb.append("Obs.: ").append(oc.getObservacion()).append("\n");
+        }
+        return sb.toString();
+    }
+
+    private static String centrar(String s) {
+        int pad = Math.max(0, (ANCHO - s.length()) / 2);
+        return " ".repeat(pad) + s;
+    }
+
+    private static String recortar(String s, int max) {
+        return s.length() <= max ? s : s.substring(0, max - 1) + "…";
+    }
+}

@@ -3,7 +3,6 @@ package galax.erp.vista;
 import galax.erp.controlador.ComprasController;
 import galax.erp.controlador.ComprasController.ResultadoCompras;
 import galax.erp.controlador.InventarioController;
-import galax.erp.dominio.DetalleOrdenCompra;
 import galax.erp.dominio.OrdenCompra;
 import galax.erp.dominio.Producto;
 import galax.erp.dominio.Proveedor;
@@ -14,32 +13,48 @@ import galax.util.GalaxTheme;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
+import javax.swing.table.TableCellRenderer;
 import java.awt.*;
+import java.awt.event.HierarchyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * OrdenesCompraPanel — pestaña "Órdenes de compra" del módulo Compras
- * (Must RF-COM-02), espejo de galax_ordenes_compra_lista.html. Panel in-shell:
- * reemplaza a los antiguos JFrames OrdenesCompraView y AprobacionOrdenesView.
+ * (Must RF-COM-02), espejo 1:1 de galax_ordenes_compra_lista.html: búsqueda en
+ * vivo por número o proveedor + filtro por estado + tabla con badges y acción
+ * por fila (✎ reabre un BORRADOR en el editor; Ver muestra el detalle tipo
+ * ticket). La lista se recarga sola al volver a la pestaña.
  *
  * LISTA ÚNICA CON ACCIONES POR ROL: la bandeja de aprobación del Gerente ya no es
  * una ventana aparte — sobre una OC en PENDIENTE_APROBACION, el Gerente ve los
- * botones Aprobar / Rechazar (espejo de galax_aprobacion_ordenes_bandeja +
- * _detalle); el filtro "PENDIENTE_APROBACION" hace de bandeja. Admin y Gerente
- * crean órdenes; la regla del umbral la aplica ComprasController.
+ * botones Aprobar / Rechazar; el filtro "Por aprobar" hace de bandeja.
  */
 public class OrdenesCompraPanel extends JPanel {
 
-    private static final String[] ESTADOS_FILTRO = {
-        "Todos", OrdenCompra.BORRADOR, OrdenCompra.PENDIENTE_APROBACION,
+    private static final String[] FILTRO_LABELS = {
+        "Todos los estados", "Borrador", "Por aprobar", "Aprobada", "Enviada",
+        "Recibida parcial", "Recibida", "Rechazada", "Anulada"
+    };
+    private static final String[] FILTRO_RAW = {
+        null, OrdenCompra.BORRADOR, OrdenCompra.PENDIENTE_APROBACION,
         OrdenCompra.APROBADA, OrdenCompra.ENVIADA,
         OrdenCompra.RECIBIDA_PARCIAL, OrdenCompra.RECIBIDA_TOTAL,
         OrdenCompra.RECHAZADA, OrdenCompra.ANULADA
     };
+
+    private static final int COL_ESTADO = 4;
+    private static final int COL_ACCION = 5;
+    private static final DateTimeFormatter FMT_FECHA = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     private final String token;
     private final boolean esGerente;
@@ -47,12 +62,16 @@ public class OrdenesCompraPanel extends JPanel {
 
     private DefaultTableModel modeloTabla;
     private JTable tabla;
+    private JTextField campoBusqueda;
     private JComboBox<String> cboFiltro;
     private JLabel labelMensaje;
     private JButton btnAprobar, btnRechazar;
 
-    private List<OrdenCompra> ordenesCargadas = List.of();
+    private List<OrdenCompra> todas = List.of();
+    /** Órdenes visibles, alineadas 1:1 con las filas de la tabla. */
+    private final List<OrdenCompra> filtradas = new ArrayList<>();
     private List<Proveedor> proveedores = List.of();
+    private Map<Integer, String> nombresProductos;
 
     public OrdenesCompraPanel(String token) {
         this.token      = token;
@@ -67,72 +86,73 @@ public class OrdenesCompraPanel extends JPanel {
         add(construirTabla(), BorderLayout.CENTER);
         add(construirPie(),   BorderLayout.SOUTH);
 
-        proveedores = ComprasController.listarProveedores(token);
         cargar();
+        // Recarga al volver a la pestaña: recepciones y aprobaciones cambian estados.
+        addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) cargar();
+        });
     }
 
+    /** Barra del mockup: búsqueda (flexible) + filtro por estado + Nueva orden. */
     private JComponent construirBarra() {
-        JPanel barra = new JPanel(new BorderLayout(10, 0));
+        JPanel barra = new JPanel(new BorderLayout(8, 0));
         barra.setOpaque(false);
 
-        JLabel titulo = new JLabel("Órdenes de compra");
-        titulo.setFont(GalaxTheme.FUENTE_BODY_BOLD);
-        titulo.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
-
-        JPanel filtros = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-        filtros.setOpaque(false);
-        JLabel lblEstado = new JLabel("Estado:");
-        lblEstado.setFont(GalaxTheme.FUENTE_BODY);
-        lblEstado.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
-        cboFiltro = new JComboBox<>(ESTADOS_FILTRO);
-        cboFiltro.setFont(GalaxTheme.FUENTE_BODY);
-        cboFiltro.addActionListener(e -> cargar());
-        filtros.add(lblEstado);
-        filtros.add(cboFiltro);
-        if (esGerente) {
-            // Atajo de bandeja: salta directo a las órdenes que esperan su decisión.
-            JButton btnBandeja = GalaxTheme.botonSecundario("Por aprobar");
-            btnBandeja.addActionListener(e -> cboFiltro.setSelectedItem(OrdenCompra.PENDIENTE_APROBACION));
-            filtros.add(btnBandeja);
-        }
+        campoBusqueda = new JTextField();
+        GalaxTheme.estilizarCampo(campoBusqueda);
+        campoBusqueda.putClientProperty("JTextField.placeholderText", "Buscar por número o proveedor…");
+        campoBusqueda.getDocument().addDocumentListener(new DocumentListener() {
+            public void insertUpdate(DocumentEvent e) { filtrar(); }
+            public void removeUpdate(DocumentEvent e) { filtrar(); }
+            public void changedUpdate(DocumentEvent e) { filtrar(); }
+        });
 
         JPanel derecha = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         derecha.setOpaque(false);
-        JButton btnRefrescar = GalaxTheme.botonGhost("Actualizar");
-        btnRefrescar.addActionListener(e -> cargar());
-        derecha.add(btnRefrescar);
+        cboFiltro = new JComboBox<>(FILTRO_LABELS);
+        cboFiltro.setFont(GalaxTheme.FUENTE_BODY);
+        cboFiltro.addActionListener(e -> filtrar());
+        derecha.add(cboFiltro);
         if (puedeCrear) {
-            JButton btnNueva = GalaxTheme.botonPrimario("Nueva OC");
-            btnNueva.addActionListener(e -> abrirEditorOC());
+            JButton btnNueva = GalaxTheme.botonPrimario("Nueva orden");
+            btnNueva.addActionListener(e -> abrirEditorOC(null));
             derecha.add(btnNueva);
         }
 
-        JPanel izquierda = new JPanel(new FlowLayout(FlowLayout.LEFT, 14, 0));
-        izquierda.setOpaque(false);
-        izquierda.add(titulo);
-        izquierda.add(filtros);
-
-        barra.add(izquierda, BorderLayout.WEST);
-        barra.add(derecha,   BorderLayout.EAST);
+        barra.add(campoBusqueda, BorderLayout.CENTER);
+        barra.add(derecha, BorderLayout.EAST);
         return barra;
     }
 
     private JComponent construirTabla() {
         modeloTabla = new DefaultTableModel(
-            new Object[]{"N° OC", "Proveedor", "Fecha emisión", "Total (S/)", "Estado"}, 0) {
+            new Object[]{"N°", "Proveedor", "Fecha", "Total", "Estado", ""}, 0) {
             @Override public boolean isCellEditable(int r, int c) { return false; }
         };
         tabla = new JTable(modeloTabla);
         Componentes.estilizarTabla(tabla);
         tabla.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        int[] anchos = {60, 300, 130, 100, 160};
+        int[] anchos = {64, 280, 90, 100, 116, 44};
         for (int i = 0; i < anchos.length; i++)
             tabla.getColumnModel().getColumn(i).setPreferredWidth(anchos[i]);
+
+        DefaultTableCellRenderer gris = new DefaultTableCellRenderer();
+        gris.setForeground(GalaxTheme.ACCION_SECUNDARIA);
+        tabla.getColumnModel().getColumn(0).setCellRenderer(gris);
+        tabla.getColumnModel().getColumn(2).setCellRenderer(gris);
+        DefaultTableCellRenderer der = new DefaultTableCellRenderer();
+        der.setHorizontalAlignment(SwingConstants.RIGHT);
+        tabla.getColumnModel().getColumn(3).setCellRenderer(der);
+        tabla.getColumnModel().getColumn(COL_ESTADO).setCellRenderer(new EstadoRenderer());
+        tabla.getColumnModel().getColumn(COL_ACCION).setCellRenderer(new AccionRenderer());
 
         tabla.getSelectionModel().addListSelectionListener(e -> actualizarAcciones());
         tabla.addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent e) {
-                if (e.getClickCount() == 2) verDetalle();
+                int fila = tabla.rowAtPoint(e.getPoint());
+                if (fila < 0 || fila >= filtradas.size()) return;
+                int col = tabla.columnAtPoint(e.getPoint());
+                if (col == COL_ACCION || e.getClickCount() == 2) abrirFila(filtradas.get(fila));
             }
         });
 
@@ -150,13 +170,10 @@ public class OrdenesCompraPanel extends JPanel {
         labelMensaje.setForeground(GalaxTheme.TEXTO_TERCIARIO);
         pie.add(labelMensaje, BorderLayout.WEST);
 
-        JPanel acciones = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        acciones.setOpaque(false);
-        JButton btnDetalle = GalaxTheme.botonGhost("Ver detalle");
-        btnDetalle.addActionListener(e -> verDetalle());
-        acciones.add(btnDetalle);
         if (esGerente) {
             // Resolución de la OC: solo aparece habilitada sobre PENDIENTE_APROBACION.
+            JPanel acciones = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+            acciones.setOpaque(false);
             btnRechazar = GalaxTheme.botonCritico("Rechazar");
             btnRechazar.addActionListener(e -> resolver(false));
             btnRechazar.setEnabled(false);
@@ -165,34 +182,43 @@ public class OrdenesCompraPanel extends JPanel {
             btnAprobar.setEnabled(false);
             acciones.add(btnRechazar);
             acciones.add(btnAprobar);
+            pie.add(acciones, BorderLayout.EAST);
         }
-        pie.add(acciones, BorderLayout.EAST);
         return pie;
     }
 
     // ── Datos ────────────────────────────────────────────────────────────────
 
     private void cargar() {
+        proveedores = ComprasController.listarProveedores(token);
+        todas = ComprasController.listarOrdenes(token);
+        filtrar();
+    }
+
+    private void filtrar() {
+        String q = campoBusqueda.getText().trim().toLowerCase();
+        String raw = FILTRO_RAW[cboFiltro.getSelectedIndex()];
         modeloTabla.setRowCount(0);
-        String filtro = (String) cboFiltro.getSelectedItem();
-        ordenesCargadas = ComprasController.listarOrdenes(token);
-        if (filtro != null && !filtro.equals("Todos")) {
-            ordenesCargadas = ordenesCargadas.stream()
-                .filter(oc -> oc.getEstado().equals(filtro))
-                .collect(java.util.stream.Collectors.toList());
-        }
-        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
-        for (OrdenCompra oc : ordenesCargadas) {
+        filtradas.clear();
+        for (OrdenCompra oc : todas) {
+            if (raw != null && !oc.getEstado().equals(raw)) continue;
+            String numero = String.format("oc-%04d", oc.getId());
+            String proveedor = nombreProveedor(oc.getIdProveedor()).toLowerCase();
+            if (!q.isEmpty() && !numero.contains(q)
+                && !String.valueOf(oc.getId()).contains(q)
+                && !proveedor.contains(q)) continue;
+            filtradas.add(oc);
             modeloTabla.addRow(new Object[]{
-                "OC-" + oc.getId(), nombreProveedor(oc.getIdProveedor()),
-                oc.getFechaEmision() != null ? oc.getFechaEmision().format(fmt) : "—",
-                Fmt.dec(oc.getTotal()),
-                oc.getEstado()
+                String.format("OC-%04d", oc.getId()),
+                nombreProveedor(oc.getIdProveedor()),
+                oc.getFechaEmision() != null ? oc.getFechaEmision().format(FMT_FECHA) : "—",
+                Fmt.soles(oc.getTotal()),
+                oc.getEstado(), ""
             });
         }
-        long porAprobar = ordenesCargadas.stream()
+        long porAprobar = filtradas.stream()
             .filter(oc -> oc.getEstado().equals(OrdenCompra.PENDIENTE_APROBACION)).count();
-        labelMensaje.setText(ordenesCargadas.size() + " orden(es)"
+        labelMensaje.setText(filtradas.size() + " orden(es)"
             + (esGerente && porAprobar > 0 ? "  ·  " + porAprobar + " esperando su aprobación" : ""));
         actualizarAcciones();
     }
@@ -208,54 +234,49 @@ public class OrdenesCompraPanel extends JPanel {
 
     private OrdenCompra seleccionada() {
         int fila = tabla.getSelectedRow();
-        if (fila < 0 || fila >= ordenesCargadas.size()) return null;
-        return ordenesCargadas.get(fila);
+        if (fila < 0 || fila >= filtradas.size()) return null;
+        return filtradas.get(fila);
+    }
+
+    private Proveedor proveedorDe(int idProv) {
+        return proveedores.stream().filter(p -> p.getId() == idProv).findFirst().orElse(null);
     }
 
     private String nombreProveedor(int idProv) {
-        return proveedores.stream()
-            .filter(p -> p.getId() == idProv)
-            .findFirst().map(Proveedor::getRazonSocial).orElse("ID " + idProv);
+        Proveedor p = proveedorDe(idProv);
+        return p != null ? p.getRazonSocial() : "ID " + idProv;
     }
 
     // ── Acciones ─────────────────────────────────────────────────────────────
 
-    private void verDetalle() {
-        OrdenCompra oc = seleccionada();
-        if (oc == null) { labelMensaje.setText("Seleccione una orden primero."); return; }
-        List<DetalleOrdenCompra> detalles = ComprasController.listarDetallesOrden(token, oc.getId());
-        List<Producto> productos = InventarioController.listarProductos(token);
-
-        StringBuilder sb = new StringBuilder();
-        sb.append("OC-").append(oc.getId()).append(" — ").append(nombreProveedor(oc.getIdProveedor()))
-          .append("\nEstado: ").append(oc.getEstado())
-          .append("\nTotal: S/ ").append(oc.getTotal().setScale(2))
-          .append(oc.getObservacion() != null ? "\nObservación: " + oc.getObservacion() : "")
-          .append("\n\nLÍNEAS:\n");
-        for (DetalleOrdenCompra d : detalles) {
-            String nombreProd = productos.stream()
-                .filter(p -> p.getId() == d.getIdProducto())
-                .findFirst().map(Producto::getNombre).orElse("ID " + d.getIdProducto());
-            sb.append("  - ").append(nombreProd)
-              .append("  x ").append(d.getCantidad())
-              .append("  @ S/ ").append(d.getCostoUnitario().setScale(2))
-              .append("  [recibido: ").append(d.getCantidadRecibida()).append("]\n");
-        }
-        JTextArea ta = new JTextArea(sb.toString());
-        ta.setFont(GalaxTheme.FUENTE_MONO);
-        ta.setEditable(false);
-        ta.setBackground(GalaxTheme.FONDO_PRINCIPAL);
-        JScrollPane sp = new JScrollPane(ta);
-        sp.setPreferredSize(new Dimension(580, 300));
-        JOptionPane.showMessageDialog(this, sp, "Detalle de la orden", JOptionPane.PLAIN_MESSAGE);
+    /** ✎ sobre un BORRADOR lo reabre en el editor; el resto muestra el detalle. */
+    private void abrirFila(OrdenCompra oc) {
+        if (oc.getEstado().equals(OrdenCompra.BORRADOR) && puedeCrear) abrirEditorOC(oc);
+        else verDetalle(oc);
     }
 
-    private void abrirEditorOC() {
-        if (proveedores.isEmpty()) proveedores = ComprasController.listarProveedores(token);
+    /** Detalle compacto tipo ticket (reemplaza al antiguo JOptionPane ancho). */
+    private void verDetalle(OrdenCompra oc) {
+        if (nombresProductos == null) {
+            nombresProductos = new HashMap<>();
+            for (Producto p : InventarioController.listarProductos(token))
+                nombresProductos.put(p.getId(), p.getNombre());
+        }
         Window owner = SwingUtilities.getWindowAncestor(this);
-        OrdenCompraEditorDialog dlg = new OrdenCompraEditorDialog(owner, token, proveedores);
+        new DetalleOcTicketDialog(owner, token, oc, proveedorDe(oc.getIdProveedor()),
+            nombresProductos).setVisible(true);
+    }
+
+    private void abrirEditorOC(OrdenCompra borrador) {
+        if (proveedores.isEmpty()) proveedores = ComprasController.listarProveedores(token);
+        if (proveedores.isEmpty()) { labelMensaje.setText("Registre un proveedor primero."); return; }
+        Window owner = SwingUtilities.getWindowAncestor(this);
+        OrdenCompraEditorDialog dlg = new OrdenCompraEditorDialog(owner, token, proveedores, borrador);
         dlg.setVisible(true);
-        if (dlg.fueGuardado()) cargar();
+        if (dlg.fueGuardado()) {
+            cargar();
+            labelMensaje.setText(dlg.getMensajeResultado());
+        }
     }
 
     /** GERENTE aprueba o rechaza la OC seleccionada (RF-COM-02: rechazo con motivo). */
@@ -282,6 +303,41 @@ public class OrdenesCompraPanel extends JPanel {
             cargar();
         } else {
             JOptionPane.showMessageDialog(this, res.getMensaje(), "Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    // ── Renderers ────────────────────────────────────────────────────────────
+
+    /** Badge de estado con la paleta del mockup. */
+    private class EstadoRenderer implements TableCellRenderer {
+        @Override public Component getTableCellRendererComponent(JTable t, Object v,
+                boolean sel, boolean foc, int fila, int col) {
+            String estado = String.valueOf(v);
+            JPanel wrap = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 6));
+            wrap.setBackground(sel ? t.getSelectionBackground() : t.getBackground());
+            wrap.add(Componentes.pill(EstadosOc.etiqueta(estado),
+                EstadosOc.fg(estado), EstadosOc.bg(estado)));
+            return wrap;
+        }
+    }
+
+    /** Acción por fila: ✎ (editar borrador) o "Ver" (detalle tipo ticket). */
+    private class AccionRenderer implements TableCellRenderer {
+        @Override public Component getTableCellRendererComponent(JTable t, Object v,
+                boolean sel, boolean foc, int fila, int col) {
+            JPanel wrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 7));
+            wrap.setBackground(sel ? t.getSelectionBackground() : t.getBackground());
+            if (fila < filtradas.size()) {
+                boolean borrador = filtradas.get(fila).getEstado().equals(OrdenCompra.BORRADOR);
+                JLabel l = new JLabel(borrador && puedeCrear ? "✎" : "Ver");
+                l.setFont(borrador && puedeCrear
+                    ? new Font("Segoe UI", Font.PLAIN, 14) : GalaxTheme.FUENTE_CAPTION);
+                l.setForeground(borrador && puedeCrear
+                    ? GalaxTheme.TEXTO_SECUNDARIO : GalaxTheme.ACCION_PRIMARIA);
+                l.setToolTipText(borrador && puedeCrear ? "Editar borrador" : "Ver detalle");
+                wrap.add(l);
+            }
+            return wrap;
         }
     }
 }

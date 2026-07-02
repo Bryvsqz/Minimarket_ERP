@@ -3,166 +3,447 @@ package galax.erp.vista;
 import galax.erp.controlador.ComprasController;
 import galax.erp.controlador.ComprasController.ResultadoCompras;
 import galax.erp.controlador.InventarioController;
+import galax.erp.dominio.DetalleOrdenCompra;
+import galax.erp.dominio.OrdenCompra;
 import galax.erp.dominio.Producto;
 import galax.erp.dominio.Proveedor;
+import galax.erp.vista.componentes.Componentes;
 import galax.util.GalaxTheme;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
+import javax.swing.event.TableModelEvent;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
- * OrdenCompraEditorDialog — editor de una OC nueva (RF-COM-02), espejo de
- * galax_orden_compra_editor.html. Modal; lo abre OrdenesCompraPanel dentro de la
- * shell. La regla del umbral la aplica ComprasController.crearOrden: sobre el
- * umbral queda PENDIENTE_APROBACION (la resuelve el Gerente), debajo se aprueba sola.
+ * OrdenCompraEditorDialog — editor de una OC (RF-COM-02), espejo 1:1 de
+ * galax_orden_compra_editor.html: badge "Borrador", proveedor con su RUC y
+ * condición debajo, fecha de emisión, líneas con costo unitario (costo promedio
+ * de referencia) y subtotal calculados, total grande y aviso de umbral dinámico.
+ * Crea órdenes nuevas o reabre BORRADORES (icono ✎ de la lista). Los botones
+ * siguen el flujo del mockup: Guardar borrador · Enviar a aprobación (sobre el
+ * umbral queda pendiente del Gerente; debajo se aprueba automáticamente).
  */
 public class OrdenCompraEditorDialog extends JDialog {
 
+    private static final Color LABEL    = GalaxTheme.ACCION_SECUNDARIA;   // #495057
+    private static final Color AMBAR_BG = new Color(0xFA, 0xEE, 0xDA);
+    private static final Color AMBAR_FG = new Color(0x85, 0x4F, 0x0B);
+
     private final String token;
     private final List<Proveedor> proveedores;
-    private boolean guardado = false;
+    private final OrdenCompra borrador;    // null = orden nueva
+    private final BigDecimal umbral;
 
-    private JComboBox<String> cboProveedor;
+    private boolean guardado = false;
+    private String mensajeResultado = "";
+
+    private JComboBox<Proveedor> cboProveedor;
+    private JLabel lblInfoProveedor, lblTotal, lblAviso, labelError;
+    private JPanel panelAviso;
     private DefaultTableModel modeloLineas;
     private JTable tablaLineas;
-    private List<Producto> productos;
+
+    /** Catálogo por nombre (editor de la columna Producto) e índice por id. */
+    private final Map<String, Producto> productosPorNombre = new LinkedHashMap<>();
+    private final Map<Integer, Producto> productosPorId = new LinkedHashMap<>();
+    private boolean recalculando = false;
 
     public OrdenCompraEditorDialog(Window owner, String token, List<Proveedor> proveedores) {
-        super(owner, "Nueva orden de compra", ModalityType.APPLICATION_MODAL);
+        this(owner, token, proveedores, null);
+    }
+
+    public OrdenCompraEditorDialog(Window owner, String token, List<Proveedor> proveedores,
+                                   OrdenCompra borrador) {
+        super(owner, borrador == null ? "Nueva orden de compra" : "Editar orden de compra",
+              ModalityType.APPLICATION_MODAL);
         this.token       = token;
         this.proveedores = proveedores;
-        this.productos   = InventarioController.listarProductos(token);
-        setSize(750, 520);
+        this.borrador    = borrador;
+        this.umbral      = ComprasController.obtenerUmbralPublico(token);
+
+        for (Producto p : InventarioController.listarProductos(token)) {
+            productosPorId.put(p.getId(), p);
+            if ("ACTIVO".equals(p.getEstado())) productosPorNombre.put(p.getNombre(), p);
+        }
+
+        setSize(600, 560);
         setResizable(false);
         setLocationRelativeTo(owner);
         getContentPane().setBackground(GalaxTheme.FONDO_PANEL);
         setLayout(new BorderLayout());
+
+        add(construirCabecera(), BorderLayout.NORTH);
         add(construirCuerpo(), BorderLayout.CENTER);
-        add(construirBotones(), BorderLayout.SOUTH);
+        add(construirPie(), BorderLayout.SOUTH);
+
+        if (borrador != null) cargarLineasDelBorrador();
+        recalcular();
     }
 
-    private JPanel construirCuerpo() {
-        JPanel p = new JPanel(new BorderLayout(0, 12));
-        p.setBackground(GalaxTheme.FONDO_PANEL);
-        p.setBorder(new EmptyBorder(16, 20, 8, 20));
+    // ── Cabecera: franja + título + badge Borrador + cerrar ─────────────────
 
-        // Selección de proveedor
-        JPanel cabecera = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-        cabecera.setOpaque(false);
-        String[] noms = proveedores.stream().map(pr -> pr.getId() + " — " + pr.getRazonSocial())
-            .toArray(String[]::new);
-        cboProveedor = new JComboBox<>(noms);
+    private JComponent construirCabecera() {
+        JPanel norte = new JPanel();
+        norte.setLayout(new BoxLayout(norte, BoxLayout.Y_AXIS));
+        norte.setBackground(GalaxTheme.FONDO_PANEL);
+
+        JPanel franja = new JPanel();
+        franja.setBackground(GalaxTheme.ACCION_PRIMARIA);
+        franja.setMaximumSize(new Dimension(Integer.MAX_VALUE, 4));
+        franja.setPreferredSize(new Dimension(10, 4));
+        norte.add(franja);
+
+        JPanel head = new JPanel(new BorderLayout());
+        head.setBackground(GalaxTheme.FONDO_PANEL);
+        head.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createMatteBorder(0, 0, 1, 0, GalaxTheme.BORDE),
+            new EmptyBorder(11, 18, 11, 18)));
+        JPanel izq = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        izq.setOpaque(false);
+        JLabel titulo = new JLabel(getTitle());
+        titulo.setFont(new Font("Segoe UI", Font.PLAIN, 15));
+        titulo.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
+        izq.add(titulo);
+        izq.add(Componentes.pill("Borrador", GalaxTheme.TEXTO_SECUNDARIO, new Color(0xF1, 0xF2, 0xF4)));
+        head.add(izq, BorderLayout.WEST);
+        JLabel cerrar = new JLabel("✕");
+        cerrar.setFont(GalaxTheme.FUENTE_BODY);
+        cerrar.setForeground(GalaxTheme.TEXTO_TERCIARIO);
+        cerrar.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        cerrar.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) { dispose(); }
+        });
+        head.add(cerrar, BorderLayout.EAST);
+        norte.add(head);
+        return norte;
+    }
+
+    // ── Cuerpo ───────────────────────────────────────────────────────────────
+
+    private JComponent construirCuerpo() {
+        JPanel cuerpo = new JPanel();
+        cuerpo.setLayout(new BoxLayout(cuerpo, BoxLayout.Y_AXIS));
+        cuerpo.setBackground(GalaxTheme.FONDO_PANEL);
+        cuerpo.setBorder(new EmptyBorder(13, 18, 8, 18));
+
+        // Fila proveedor + fecha de emisión
+        cboProveedor = new JComboBox<>(proveedores.stream()
+            .filter(p -> Proveedor.ESTADO_ACTIVO.equals(p.getEstado()) || esDelBorrador(p))
+            .toArray(Proveedor[]::new));
         cboProveedor.setFont(GalaxTheme.FUENTE_BODY);
-        cboProveedor.setPreferredSize(new Dimension(340, 28));
-        cabecera.add(new JLabel("Proveedor:"));
-        cabecera.add(cboProveedor);
-        p.add(cabecera, BorderLayout.NORTH);
+        cboProveedor.setRenderer(new DefaultListCellRenderer() {
+            @Override public Component getListCellRendererComponent(JList<?> l, Object v, int i, boolean s, boolean f) {
+                super.getListCellRendererComponent(l, v, i, s, f);
+                if (v instanceof Proveedor) setText(((Proveedor) v).getRazonSocial());
+                return this;
+            }
+        });
+        cboProveedor.addActionListener(e -> actualizarInfoProveedor());
 
-        // Tabla de líneas
-        String[] cols = {"Producto", "Cantidad"};
-        modeloLineas = new DefaultTableModel(cols, 0);
+        lblInfoProveedor = new JLabel(" ");
+        lblInfoProveedor.setFont(GalaxTheme.FUENTE_CAPTION);
+        lblInfoProveedor.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
+
+        JPanel colProv = new JPanel();
+        colProv.setLayout(new BoxLayout(colProv, BoxLayout.Y_AXIS));
+        colProv.setOpaque(false);
+        colProv.add(etiqueta("Proveedor *"));
+        colProv.add(Box.createRigidArea(new Dimension(0, 4)));
+        cboProveedor.setAlignmentX(Component.LEFT_ALIGNMENT);
+        cboProveedor.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
+        colProv.add(cboProveedor);
+        colProv.add(Box.createRigidArea(new Dimension(0, 3)));
+        lblInfoProveedor.setAlignmentX(Component.LEFT_ALIGNMENT);
+        colProv.add(lblInfoProveedor);
+
+        JTextField txtFecha = new JTextField();
+        GalaxTheme.estilizarCampo(txtFecha);
+        LocalDate fecha = (borrador != null && borrador.getFechaEmision() != null)
+            ? borrador.getFechaEmision().toLocalDate() : LocalDate.now();
+        txtFecha.setText(fecha.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")));
+        txtFecha.setEditable(false);   // la asigna la BD al crear (DEFAULT now())
+        JPanel colFecha = new JPanel();
+        colFecha.setLayout(new BoxLayout(colFecha, BoxLayout.Y_AXIS));
+        colFecha.setOpaque(false);
+        colFecha.add(etiqueta("Fecha de emisión"));
+        colFecha.add(Box.createRigidArea(new Dimension(0, 4)));
+        txtFecha.setAlignmentX(Component.LEFT_ALIGNMENT);
+        txtFecha.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
+        colFecha.add(txtFecha);
+
+        JPanel filaCab = new JPanel(new BorderLayout(12, 0));
+        filaCab.setOpaque(false);
+        filaCab.setAlignmentX(Component.LEFT_ALIGNMENT);
+        colFecha.setPreferredSize(new Dimension(150, 60));
+        filaCab.add(colProv, BorderLayout.CENTER);
+        filaCab.add(colFecha, BorderLayout.EAST);
+        filaCab.setMaximumSize(new Dimension(Integer.MAX_VALUE, 64));
+        cuerpo.add(filaCab);
+        cuerpo.add(Box.createRigidArea(new Dimension(0, 12)));
+
+        // "Detalle de la orden" + link Agregar producto
+        JPanel encTabla = new JPanel(new BorderLayout());
+        encTabla.setOpaque(false);
+        encTabla.setAlignmentX(Component.LEFT_ALIGNMENT);
+        encTabla.setMaximumSize(new Dimension(Integer.MAX_VALUE, 20));
+        JLabel cap = new JLabel("Detalle de la orden");
+        cap.setFont(GalaxTheme.FUENTE_CAPTION);
+        cap.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
+        encTabla.add(cap, BorderLayout.WEST);
+        JLabel link = new JLabel("+ Agregar producto");
+        link.setFont(GalaxTheme.FUENTE_CAPTION);
+        link.setForeground(GalaxTheme.ACCION_PRIMARIA);
+        link.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        link.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) { agregarLinea(); }
+        });
+        encTabla.add(link, BorderLayout.EAST);
+        cuerpo.add(encTabla);
+        cuerpo.add(Box.createRigidArea(new Dimension(0, 7)));
+
+        cuerpo.add(construirTabla());
+        cuerpo.add(Box.createRigidArea(new Dimension(0, 10)));
+
+        // Total de la orden
+        JPanel filaTotal = new JPanel(new FlowLayout(FlowLayout.RIGHT, 12, 0));
+        filaTotal.setOpaque(false);
+        filaTotal.setAlignmentX(Component.LEFT_ALIGNMENT);
+        filaTotal.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
+        JLabel lblCapTotal = new JLabel("Total de la orden");
+        lblCapTotal.setFont(GalaxTheme.FUENTE_BODY);
+        lblCapTotal.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
+        lblTotal = new JLabel("S/ 0.00");
+        lblTotal.setFont(new Font("Segoe UI", Font.PLAIN, 22));
+        lblTotal.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
+        filaTotal.add(lblCapTotal);
+        filaTotal.add(lblTotal);
+        cuerpo.add(filaTotal);
+        cuerpo.add(Box.createRigidArea(new Dimension(0, 8)));
+
+        // Aviso de umbral (dinámico)
+        panelAviso = new JPanel(new BorderLayout());
+        panelAviso.setBorder(new EmptyBorder(10, 12, 10, 12));
+        panelAviso.setAlignmentX(Component.LEFT_ALIGNMENT);
+        panelAviso.setMaximumSize(new Dimension(Integer.MAX_VALUE, 56));
+        lblAviso = new JLabel();
+        lblAviso.setFont(GalaxTheme.FUENTE_CAPTION);
+        panelAviso.add(lblAviso, BorderLayout.CENTER);
+        cuerpo.add(panelAviso);
+
+        labelError = new JLabel(" ");
+        labelError.setFont(GalaxTheme.FUENTE_CAPTION);
+        labelError.setForeground(GalaxTheme.ACCION_PRIMARIA);
+        labelError.setAlignmentX(Component.LEFT_ALIGNMENT);
+        cuerpo.add(Box.createRigidArea(new Dimension(0, 6)));
+        cuerpo.add(labelError);
+
+        actualizarInfoProveedor();
+        if (borrador != null) {
+            seleccionarProveedor(borrador.getIdProveedor());
+            cboProveedor.setEnabled(false);   // el proveedor del borrador no cambia
+        }
+        return cuerpo;
+    }
+
+    private JComponent construirTabla() {
+        modeloLineas = new DefaultTableModel(new Object[]{"Producto", "Cant.", "Costo unit.", "Subtotal", ""}, 0) {
+            @Override public boolean isCellEditable(int r, int c) { return c == 0 || c == 1; }
+        };
         tablaLineas = new JTable(modeloLineas);
-        tablaLineas.setFont(GalaxTheme.FUENTE_BODY);
-        tablaLineas.setRowHeight(26);
-        tablaLineas.getColumnModel().getColumn(0).setPreferredWidth(420);
-        tablaLineas.getColumnModel().getColumn(1).setPreferredWidth(80);
-        // Combo de productos en la columna 0
-        String[] nombresProductos = productos.stream().map(pr -> pr.getId() + " — " + pr.getNombre())
-            .toArray(String[]::new);
-        JComboBox<String> comboProd = new JComboBox<>(nombresProductos);
+        Componentes.estilizarTabla(tablaLineas);
+        tablaLineas.setRowHeight(28);
+        int[] anchos = {250, 54, 94, 104, 30};
+        for (int i = 0; i < anchos.length; i++)
+            tablaLineas.getColumnModel().getColumn(i).setPreferredWidth(anchos[i]);
+
+        JComboBox<String> comboProd = new JComboBox<>(productosPorNombre.keySet().toArray(new String[0]));
         comboProd.setFont(GalaxTheme.FUENTE_BODY);
         tablaLineas.getColumnModel().getColumn(0).setCellEditor(new DefaultCellEditor(comboProd));
 
-        JScrollPane scroll = new JScrollPane(tablaLineas);
-        scroll.setBorder(BorderFactory.createLineBorder(GalaxTheme.BORDE));
+        javax.swing.table.DefaultTableCellRenderer der = new javax.swing.table.DefaultTableCellRenderer();
+        der.setHorizontalAlignment(SwingConstants.RIGHT);
+        for (int c = 1; c <= 3; c++) tablaLineas.getColumnModel().getColumn(c).setCellRenderer(der);
+        javax.swing.table.DefaultTableCellRenderer cen = new javax.swing.table.DefaultTableCellRenderer();
+        cen.setHorizontalAlignment(SwingConstants.CENTER);
+        cen.setForeground(GalaxTheme.TEXTO_TERCIARIO);
+        tablaLineas.getColumnModel().getColumn(4).setCellRenderer(cen);
 
-        JPanel panelLineas = new JPanel(new BorderLayout(0, 6));
-        panelLineas.setOpaque(false);
-
-        JPanel ctrlLineas = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        ctrlLineas.setOpaque(false);
-        JButton btnAgregar = GalaxTheme.botonSecundario("+ Agregar línea");
-        btnAgregar.addActionListener(e -> {
-            if (!productos.isEmpty()) {
-                Producto pr = productos.get(0);
-                modeloLineas.addRow(new Object[]{pr.getId() + " — " + pr.getNombre(), 1});
+        modeloLineas.addTableModelListener(e -> {
+            if (e.getType() != TableModelEvent.UPDATE || recalculando) return;
+            recalcular();
+        });
+        tablaLineas.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) {
+                int fila = tablaLineas.rowAtPoint(e.getPoint());
+                if (fila >= 0 && tablaLineas.columnAtPoint(e.getPoint()) == 4) {
+                    if (tablaLineas.isEditing()) tablaLineas.getCellEditor().stopCellEditing();
+                    modeloLineas.removeRow(fila);
+                    recalcular();
+                }
             }
         });
-        JButton btnEliminar = GalaxTheme.botonGhost("Eliminar línea");
-        btnEliminar.addActionListener(e -> {
-            int fila = tablaLineas.getSelectedRow();
-            if (fila >= 0) modeloLineas.removeRow(fila);
-        });
-        ctrlLineas.add(btnAgregar);
-        ctrlLineas.add(btnEliminar);
 
-        panelLineas.add(scroll, BorderLayout.CENTER);
-        panelLineas.add(ctrlLineas, BorderLayout.SOUTH);
-        p.add(panelLineas, BorderLayout.CENTER);
-
-        // Aviso umbral
-        BigDecimal umbral = ComprasController.obtenerUmbralPublico(token);
-        JLabel lblAviso = new JLabel("Órdenes superiores a S/ " + umbral.setScale(2)
-            + " requieren aprobación del Gerente. Precio de referencia: costo promedio actual.");
-        lblAviso.setFont(GalaxTheme.FUENTE_CAPTION);
-        lblAviso.setForeground(GalaxTheme.ADVERTENCIA);
-        p.add(lblAviso, BorderLayout.SOUTH);
-
-        return p;
+        JScrollPane sp = new JScrollPane(tablaLineas);
+        sp.setBorder(BorderFactory.createLineBorder(GalaxTheme.BORDE, 1, true));
+        sp.setAlignmentX(Component.LEFT_ALIGNMENT);
+        sp.setPreferredSize(new Dimension(10, 170));
+        sp.setMaximumSize(new Dimension(Integer.MAX_VALUE, 170));
+        return sp;
     }
 
-    private JPanel construirBotones() {
-        JPanel p = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 12));
-        p.setBackground(GalaxTheme.FONDO_PANEL);
+    private JComponent construirPie() {
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.RIGHT, 9, 12));
+        p.setBackground(GalaxTheme.FONDO_PRINCIPAL);
         p.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, GalaxTheme.BORDE));
         JButton btnCancelar = GalaxTheme.botonGhost("Cancelar");
         btnCancelar.addActionListener(e -> dispose());
-        JButton btnGuardar = GalaxTheme.botonPrimario("Crear orden");
-        btnGuardar.addActionListener(e -> crear());
+        JButton btnBorrador = GalaxTheme.botonSecundario("Guardar borrador");
+        btnBorrador.addActionListener(e -> guardarBorrador(false));
+        JButton btnEnviar = GalaxTheme.botonPrimario("Enviar a aprobación");
+        btnEnviar.addActionListener(e -> guardarBorrador(true));
         p.add(btnCancelar);
-        p.add(btnGuardar);
+        p.add(btnBorrador);
+        p.add(btnEnviar);
         return p;
     }
 
-    private void crear() {
-        if (tablaLineas.isEditing()) tablaLineas.getCellEditor().stopCellEditing();
-        int idxProv = cboProveedor.getSelectedIndex();
-        if (idxProv < 0 || proveedores.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Seleccione un proveedor."); return;
-        }
-        int idProveedor = proveedores.get(idxProv).getId();
+    // ── Lógica de líneas y totales ───────────────────────────────────────────
 
-        List<int[]> lineas = new ArrayList<>();
-        for (int i = 0; i < modeloLineas.getRowCount(); i++) {
-            Object val = modeloLineas.getValueAt(i, 0);
-            if (val == null) continue;
-            String strProd = val.toString();
-            int idProd;
-            try { idProd = Integer.parseInt(strProd.split(" — ")[0].trim()); }
-            catch (Exception ex) { continue; }
-            Object cantObj = modeloLineas.getValueAt(i, 1);
-            int cant = 1;
-            try { cant = Integer.parseInt(cantObj.toString()); } catch (Exception ex) {}
-            lineas.add(new int[]{idProd, cant});
-        }
-        if (lineas.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Agregue al menos una línea."); return;
-        }
+    private void agregarLinea() {
+        if (productosPorNombre.isEmpty()) { labelError.setText("No hay productos activos en el catálogo."); return; }
+        String primero = productosPorNombre.keySet().iterator().next();
+        modeloLineas.addRow(new Object[]{primero, 1, "", "", "✕"});
+        recalcular();
+    }
 
-        ResultadoCompras res = ComprasController.crearOrden(token, idProveedor, lineas);
-        if (res.fueExitoso()) {
-            guardado = true;
-            JOptionPane.showMessageDialog(this, res.getMensaje(), "Orden creada", JOptionPane.INFORMATION_MESSAGE);
-            dispose();
-        } else {
-            JOptionPane.showMessageDialog(this, res.getMensaje(), "Error", JOptionPane.ERROR_MESSAGE);
+    private void cargarLineasDelBorrador() {
+        for (DetalleOrdenCompra d : ComprasController.listarDetallesOrden(token, borrador.getId())) {
+            Producto p = productosPorId.get(d.getIdProducto());
+            modeloLineas.addRow(new Object[]{
+                p != null ? p.getNombre() : "Producto " + d.getIdProducto(),
+                d.getCantidad(), "", "", "✕"});
         }
     }
 
+    /** Recalcula costo unitario (costo promedio de referencia), subtotales, total y aviso. */
+    private void recalcular() {
+        recalculando = true;
+        try {
+            BigDecimal total = BigDecimal.ZERO;
+            for (int i = 0; i < modeloLineas.getRowCount(); i++) {
+                Producto p = productosPorNombre.get(String.valueOf(modeloLineas.getValueAt(i, 0)));
+                int cant = parseCantidad(modeloLineas.getValueAt(i, 1));
+                if (p == null || cant <= 0) {
+                    modeloLineas.setValueAt("—", i, 2);
+                    modeloLineas.setValueAt("—", i, 3);
+                    continue;
+                }
+                BigDecimal costo = p.getCostoPromedio().signum() > 0 ? p.getCostoPromedio() : BigDecimal.ONE;
+                BigDecimal subtotal = costo.multiply(BigDecimal.valueOf(cant));
+                modeloLineas.setValueAt(Fmt.dec(costo), i, 2);
+                modeloLineas.setValueAt(Fmt.dec(subtotal), i, 3);
+                total = total.add(subtotal);
+            }
+            lblTotal.setText(Fmt.soles(total));
+            pintarAviso(total);
+        } finally {
+            recalculando = false;
+        }
+    }
+
+    /** Aviso del mockup: ámbar si supera el umbral; informativo gris si no. */
+    private void pintarAviso(BigDecimal total) {
+        boolean supera = total.compareTo(umbral) > 0;
+        if (supera) {
+            panelAviso.setBackground(AMBAR_BG);
+            lblAviso.setForeground(AMBAR_FG);
+            lblAviso.setText("<html>Supera el umbral de aprobación (S/ " + umbral.setScale(2)
+                + "). Al enviarla quedará <b>pendiente de aprobación del Gerente</b>; no se enviará "
+                + "al proveedor hasta que la apruebe.</html>");
+        } else {
+            panelAviso.setBackground(GalaxTheme.FONDO_ALTERNO);
+            lblAviso.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
+            lblAviso.setText("<html>Dentro del umbral de aprobación (S/ " + umbral.setScale(2)
+                + "): al enviarla se aprobará automáticamente. Precio de referencia: costo promedio actual.</html>");
+        }
+    }
+
+    private void actualizarInfoProveedor() {
+        Proveedor p = (Proveedor) cboProveedor.getSelectedItem();
+        lblInfoProveedor.setText(p == null ? " "
+            : "RUC " + p.getRuc() + " · "
+              + (Proveedor.COND_CREDITO.equals(p.getCondicionPago()) ? "Crédito" : "Contado"));
+    }
+
+    private void seleccionarProveedor(int idProveedor) {
+        for (int i = 0; i < cboProveedor.getItemCount(); i++)
+            if (cboProveedor.getItemAt(i).getId() == idProveedor) {
+                cboProveedor.setSelectedIndex(i);
+                return;
+            }
+    }
+
+    private boolean esDelBorrador(Proveedor p) {
+        return borrador != null && p.getId() == borrador.getIdProveedor();
+    }
+
+    private int parseCantidad(Object v) {
+        try { return Integer.parseInt(String.valueOf(v).trim()); }
+        catch (Exception e) { return 0; }
+    }
+
+    // ── Guardar / Enviar ─────────────────────────────────────────────────────
+
+    /** Guarda el borrador y, si enviar=true, lo somete a la regla del umbral. */
+    private void guardarBorrador(boolean enviar) {
+        if (tablaLineas.isEditing()) tablaLineas.getCellEditor().stopCellEditing();
+        Proveedor prov = (Proveedor) cboProveedor.getSelectedItem();
+        if (prov == null) { labelError.setText("Seleccione un proveedor."); return; }
+
+        List<int[]> lineas = new ArrayList<>();
+        for (int i = 0; i < modeloLineas.getRowCount(); i++) {
+            Producto p = productosPorNombre.get(String.valueOf(modeloLineas.getValueAt(i, 0)));
+            int cant = parseCantidad(modeloLineas.getValueAt(i, 1));
+            if (p != null && cant > 0) lineas.add(new int[]{p.getId(), cant});
+        }
+        if (lineas.isEmpty()) { labelError.setText("Agregue al menos una línea con cantidad válida."); return; }
+
+        Integer idExistente = borrador != null ? borrador.getId() : null;
+        ResultadoCompras res = ComprasController.guardarBorrador(token, idExistente, prov.getId(), lineas);
+        if (!res.fueExitoso()) { labelError.setText(res.getMensaje()); return; }
+        guardado = true;
+        mensajeResultado = res.getMensaje();
+
+        if (enviar) {
+            OrdenCompra oc = (OrdenCompra) res.getDatos();
+            ResultadoCompras envio = ComprasController.enviarOrden(token, oc.getId());
+            if (!envio.fueExitoso()) { labelError.setText(envio.getMensaje()); return; }
+            mensajeResultado = envio.getMensaje();
+        }
+        dispose();
+    }
+
+    private JLabel etiqueta(String texto) {
+        JLabel l = new JLabel(texto);
+        l.setFont(GalaxTheme.FUENTE_CAPTION);
+        l.setForeground(LABEL);
+        l.setAlignmentX(Component.LEFT_ALIGNMENT);
+        return l;
+    }
+
     public boolean fueGuardado() { return guardado; }
+
+    /** Mensaje del controlador para el pie de la lista (qué pasó con la orden). */
+    public String getMensajeResultado() { return mensajeResultado; }
 }

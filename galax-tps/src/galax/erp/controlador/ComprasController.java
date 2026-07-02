@@ -6,6 +6,8 @@ import galax.erp.persistencia.dao.*;
 import galax.erp.seguridad.GestorSesion;
 
 import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -279,13 +281,13 @@ public class ComprasController {
     }
 
     /**
-     * Crea una OC con sus líneas. Aplica la regla del umbral:
-     *   total > umbral  → PENDIENTE_APROBACION (Gerente la resuelve)
-     *   total <= umbral → APROBADA automáticamente
-     * Administrador y Gerente pueden crear órdenes.
+     * Crea (idOrden == null) o actualiza (BORRADOR existente) el borrador de una OC
+     * con sus líneas, a costo promedio vigente. NO aplica el umbral: la orden queda
+     * en BORRADOR hasta enviarla con {@link #enviarOrden} (flujo del mockup:
+     * "Guardar borrador" · "Enviar a aprobación").
      */
-    public static ResultadoCompras crearOrden(String token, int idProveedor,
-            List<int[]> lineas) {
+    public static ResultadoCompras guardarBorrador(String token, Integer idOrden,
+            int idProveedor, List<int[]> lineas) {
         // lineas: cada int[] = {idProducto, cantidad}
 
         if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR) &&
@@ -297,76 +299,53 @@ public class ComprasController {
                 "La orden debe tener al menos una línea.");
         try {
             Usuario usuario = GestorSesion.getUsuario(token);
-            BigDecimal umbral = obtenerUmbral();
-
             return BaseDAO.enTransaccion(conn -> {
                 Proveedor prov = provDAO.buscarPorId(conn, idProveedor);
                 if (prov == null || prov.getEstado().equals(Proveedor.ESTADO_INACTIVO))
                     return ResultadoCompras.error(ResultadoCompras.Estado.NO_ENCONTRADO,
                         "Proveedor no encontrado o inactivo.");
 
-                OrdenCompra oc = new OrdenCompra();
-                oc.setIdProveedor(idProveedor);
-                oc.setIdUsuarioCrea(usuario.getId());
-                oc.setEstado(OrdenCompra.BORRADOR);
-                ocDAO.crear(conn, oc);
-
-                BigDecimal total = BigDecimal.ZERO;
-                for (int[] linea : lineas) {
-                    int idProd = linea[0];
-                    int cantidad = linea[1];
-                    if (cantidad <= 0) continue;
-                    Producto prod = prodDAO.buscarPorId(conn, idProd);
-                    if (prod == null) continue;
-                    // Usa el costo promedio actual como precio de referencia
-                    BigDecimal costoUnit = prod.getCostoPromedio().compareTo(BigDecimal.ZERO) > 0
-                        ? prod.getCostoPromedio() : BigDecimal.ONE;
-
-                    DetalleOrdenCompra det = new DetalleOrdenCompra();
-                    det.setIdOrden(oc.getId());
-                    det.setIdProducto(idProd);
-                    det.setCantidad(cantidad);
-                    det.setCostoUnitario(costoUnit);
-                    docDAO.crear(conn, det);
-                    total = total.add(costoUnit.multiply(BigDecimal.valueOf(cantidad)));
+                OrdenCompra oc;
+                if (idOrden == null) {
+                    oc = new OrdenCompra();
+                    oc.setIdProveedor(idProveedor);
+                    oc.setIdUsuarioCrea(usuario.getId());
+                    oc.setEstado(OrdenCompra.BORRADOR);
+                    ocDAO.crear(conn, oc);
+                } else {
+                    oc = ocDAO.buscarPorId(conn, idOrden);
+                    if (oc == null)
+                        return ResultadoCompras.error(ResultadoCompras.Estado.NO_ENCONTRADO,
+                            "Orden no encontrada.");
+                    if (!oc.getEstado().equals(OrdenCompra.BORRADOR))
+                        return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                            "Solo se pueden editar órdenes en estado BORRADOR.");
+                    docDAO.eliminarPorOrden(conn, oc.getId());
                 }
 
-                // Determinar estado según umbral
-                String estadoFinal = total.compareTo(umbral) > 0
-                    ? OrdenCompra.PENDIENTE_APROBACION
-                    : OrdenCompra.APROBADA;
+                BigDecimal total = insertarLineas(conn, oc.getId(), lineas);
                 oc.setTotal(total);
                 ocDAO.actualizarTotal(conn, oc.getId(), total);
-                // El CHECK del esquema exige quién y cuándo en toda OC APROBADA: la
-                // auto-aprobación bajo umbral registra al creador como resolutor.
-                if (estadoFinal.equals(OrdenCompra.APROBADA))
-                    ocDAO.registrarResolucion(conn, oc.getId(), estadoFinal, usuario.getId(),
-                        "Aprobación automática (total dentro del umbral)");
-                else
-                    ocDAO.actualizarEstado(conn, oc.getId(), estadoFinal);
-                oc.setEstado(estadoFinal);
-
-                String msg = "OC-" + oc.getId() + " creada";
-                if (estadoFinal.equals(OrdenCompra.PENDIENTE_APROBACION))
-                    msg += " (total S/ " + total.setScale(2) + " supera el umbral de aprobación — pendiente del Gerente).";
-                else
-                    msg += " y aprobada automáticamente (total S/ " + total.setScale(2) + ").";
-                return ResultadoCompras.ok(msg, oc);
+                return ResultadoCompras.ok("OC-" + oc.getId() + " guardada como borrador (total S/ "
+                    + total.setScale(2) + ").", oc);
             });
         } catch (Exception e) {
             return ResultadoCompras.error(ResultadoCompras.Estado.ERROR_SISTEMA,
-                "Error al crear la orden: " + e.getMessage());
+                "Error al guardar el borrador: " + e.getMessage());
         }
     }
 
-    /** Actualiza las líneas de una OC en estado BORRADOR. */
-    public static ResultadoCompras actualizarLineasOrden(String token, int idOrden,
-            List<int[]> lineas) {
-
+    /**
+     * Envía un BORRADOR aplicando la regla del umbral (RF-COM-02):
+     *   total >  umbral → PENDIENTE_APROBACION (la resuelve el Gerente)
+     *   total <= umbral → APROBADA automáticamente. El CHECK del esquema exige
+     *   quién y cuándo en toda OC APROBADA: la auto-aprobación registra al creador.
+     */
+    public static ResultadoCompras enviarOrden(String token, int idOrden) {
         if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR) &&
             !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
             return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
-                "Sin autorización para editar órdenes.");
+                "Solo administrador o gerente pueden enviar órdenes.");
         try {
             Usuario usuario = GestorSesion.getUsuario(token);
             BigDecimal umbral = obtenerUmbral();
@@ -377,38 +356,55 @@ public class ComprasController {
                         "Orden no encontrada.");
                 if (!oc.getEstado().equals(OrdenCompra.BORRADOR))
                     return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
-                        "Solo se pueden editar órdenes en estado BORRADOR.");
+                        "Solo se pueden enviar órdenes en estado BORRADOR.");
+                if (oc.getTotal() == null || oc.getTotal().signum() <= 0)
+                    return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                        "La orden no tiene líneas válidas.");
 
-                docDAO.eliminarPorOrden(conn, idOrden);
-                BigDecimal total = BigDecimal.ZERO;
-                for (int[] linea : lineas) {
-                    int idProd = linea[0]; int cantidad = linea[1];
-                    if (cantidad <= 0) continue;
-                    Producto prod = prodDAO.buscarPorId(conn, idProd);
-                    if (prod == null) continue;
-                    BigDecimal costoUnit = prod.getCostoPromedio().compareTo(BigDecimal.ZERO) > 0
-                        ? prod.getCostoPromedio() : BigDecimal.ONE;
-                    DetalleOrdenCompra det = new DetalleOrdenCompra();
-                    det.setIdOrden(idOrden); det.setIdProducto(idProd);
-                    det.setCantidad(cantidad); det.setCostoUnitario(costoUnit);
-                    docDAO.crear(conn, det);
-                    total = total.add(costoUnit.multiply(BigDecimal.valueOf(cantidad)));
-                }
-                String estadoFinal = total.compareTo(umbral) > 0
-                    ? OrdenCompra.PENDIENTE_APROBACION : OrdenCompra.APROBADA;
-                ocDAO.actualizarTotal(conn, idOrden, total);
-                // Mismo tratamiento que crearOrden: la auto-aprobación debe cumplir el CHECK.
+                String estadoFinal = oc.getTotal().compareTo(umbral) > 0
+                    ? OrdenCompra.PENDIENTE_APROBACION
+                    : OrdenCompra.APROBADA;
                 if (estadoFinal.equals(OrdenCompra.APROBADA))
-                    ocDAO.registrarResolucion(conn, idOrden, estadoFinal, usuario.getId(),
+                    ocDAO.registrarResolucion(conn, oc.getId(), estadoFinal, usuario.getId(),
                         "Aprobación automática (total dentro del umbral)");
                 else
-                    ocDAO.actualizarEstado(conn, idOrden, estadoFinal);
-                return ResultadoCompras.ok("Orden actualizada. Nuevo total: S/ " + total.setScale(2) + ".");
+                    ocDAO.actualizarEstado(conn, oc.getId(), estadoFinal);
+                oc.setEstado(estadoFinal);
+
+                String msg = estadoFinal.equals(OrdenCompra.PENDIENTE_APROBACION)
+                    ? "OC-" + oc.getId() + " enviada (total S/ " + oc.getTotal().setScale(2)
+                        + " supera el umbral — pendiente de aprobación del Gerente)."
+                    : "OC-" + oc.getId() + " aprobada automáticamente (total S/ "
+                        + oc.getTotal().setScale(2) + ", dentro del umbral).";
+                return ResultadoCompras.ok(msg, oc);
             });
         } catch (Exception e) {
             return ResultadoCompras.error(ResultadoCompras.Estado.ERROR_SISTEMA,
-                "Error al actualizar la orden: " + e.getMessage());
+                "Error al enviar la orden: " + e.getMessage());
         }
+    }
+
+    /** Inserta las líneas de la orden usando el costo promedio como referencia; devuelve el total. */
+    private static BigDecimal insertarLineas(Connection conn, int idOrden, List<int[]> lineas)
+            throws SQLException {
+        BigDecimal total = BigDecimal.ZERO;
+        for (int[] linea : lineas) {
+            int idProd = linea[0];
+            int cantidad = linea[1];
+            if (cantidad <= 0) continue;
+            Producto prod = prodDAO.buscarPorId(conn, idProd);
+            if (prod == null) continue;
+            BigDecimal costoUnit = prod.getCostoPromedio().compareTo(BigDecimal.ZERO) > 0
+                ? prod.getCostoPromedio() : BigDecimal.ONE;
+            DetalleOrdenCompra det = new DetalleOrdenCompra();
+            det.setIdOrden(idOrden);
+            det.setIdProducto(idProd);
+            det.setCantidad(cantidad);
+            det.setCostoUnitario(costoUnit);
+            docDAO.crear(conn, det);
+            total = total.add(costoUnit.multiply(BigDecimal.valueOf(cantidad)));
+        }
+        return total;
     }
 
     /** GERENTE aprueba o rechaza una OC pendiente. */
