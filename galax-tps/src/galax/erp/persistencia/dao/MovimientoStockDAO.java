@@ -4,6 +4,7 @@ import galax.erp.dominio.MovimientoStock;
 import galax.erp.persistencia.BaseDAO;
 
 import java.sql.*;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -52,6 +53,60 @@ public class MovimientoStockDAO extends BaseDAO {
                 while (rs.next()) lista.add(mapear(rs));
                 return lista;
             }
+        }
+    }
+
+    /**
+     * Movimientos de stock en [desde, hasta) que son ENTRADA (INGRESO) o SALIDA (VENTA),
+     * para el gráfico "entradas vs. salidas" del dashboard de inventario. Devuelve la
+     * fecha, si es entrada y la cantidad (módulo del delta de stock).
+     */
+    public List<PuntoMov> movimientosEnRango(Connection conn, LocalDateTime desde, LocalDateTime hasta) throws SQLException {
+        String sql = "SELECT fecha_hora, tipo, (stock_nuevo - stock_anterior) delta "
+                   + "FROM movimiento_stock "
+                   + "WHERE tipo IN ('INGRESO','VENTA') AND fecha_hora >= ? AND fecha_hora < ? "
+                   + "ORDER BY fecha_hora";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setTimestamp(1, Timestamp.valueOf(desde));
+            ps.setTimestamp(2, Timestamp.valueOf(hasta));
+            try (ResultSet rs = ps.executeQuery()) {
+                List<PuntoMov> lista = new ArrayList<>();
+                while (rs.next()) {
+                    boolean entrada = "INGRESO".equals(rs.getString("tipo"));
+                    int cantidad = Math.abs(rs.getInt("delta"));
+                    lista.add(new PuntoMov(rs.getTimestamp("fecha_hora").toLocalDateTime(), entrada, cantidad));
+                }
+                return lista;
+            }
+        }
+    }
+
+    /**
+     * Suma del delta de stock (stock_nuevo - stock_anterior) por producto para los
+     * movimientos con fecha_hora &gt;= {@code desde}. Base de la valorización histórica:
+     * el stock a una fecha de corte D = stock_actual − Σ(deltas posteriores a D). Como
+     * el audit trail registra TODO cambio de stock, la reconstrucción es exacta.
+     */
+    public java.util.Map<Integer, Integer> deltaDesde(Connection conn, LocalDateTime desde) throws SQLException {
+        String sql = "SELECT id_producto, COALESCE(SUM(stock_nuevo - stock_anterior),0) delta "
+                   + "FROM movimiento_stock WHERE fecha_hora >= ? GROUP BY id_producto";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setTimestamp(1, Timestamp.valueOf(desde));
+            try (ResultSet rs = ps.executeQuery()) {
+                java.util.Map<Integer, Integer> mapa = new java.util.HashMap<>();
+                while (rs.next()) mapa.put(rs.getInt("id_producto"), rs.getInt("delta"));
+                return mapa;
+            }
+        }
+    }
+
+    /** Punto del gráfico entradas/salidas: fecha, si es entrada (compra) o salida (venta), unidades. */
+    public static class PuntoMov {
+        public final LocalDateTime fecha;
+        public final boolean entrada;
+        public final int cantidad;
+        public PuntoMov(LocalDateTime fecha, boolean entrada, int cantidad) {
+            this.fecha = fecha; this.entrada = entrada; this.cantidad = cantidad;
         }
     }
 

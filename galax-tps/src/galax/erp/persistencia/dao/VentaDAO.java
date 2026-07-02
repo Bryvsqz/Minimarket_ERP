@@ -245,6 +245,25 @@ public class VentaDAO extends BaseDAO {
         }
     }
 
+    /**
+     * Unidades vendidas por producto desde {@code desde} (rotación, base de RF-INV-04).
+     * Suma cantidad de item_venta de ventas COBRADAS; clave = id_producto.
+     */
+    public Map<Integer, Integer> consumoPorProducto(Connection conn, LocalDateTime desde) throws SQLException {
+        String sql = "SELECT iv.id_producto, COALESCE(SUM(iv.cantidad),0) qty "
+                   + "FROM item_venta iv JOIN venta v ON v.id_venta = iv.id_venta "
+                   + "WHERE v.estado='COBRADA' AND v.fecha_hora >= ? "
+                   + "GROUP BY iv.id_producto";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setTimestamp(1, Timestamp.valueOf(desde));
+            try (ResultSet rs = ps.executeQuery()) {
+                Map<Integer, Integer> mapa = new java.util.HashMap<>();
+                while (rs.next()) mapa.put(rs.getInt("id_producto"), rs.getInt("qty"));
+                return mapa;
+            }
+        }
+    }
+
     // ── DTOs de lectura ───────────────────────────────────────────────────────
 
     /** Fila de la pestaña Ventas: comprobante + cliente + cajero + etiqueta de tipo. */

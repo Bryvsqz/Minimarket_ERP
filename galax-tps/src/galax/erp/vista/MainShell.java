@@ -174,15 +174,10 @@ public class MainShell extends JFrame {
         // Ventas / CRM: vista de módulo con pestañas dentro de la shell (M1).
         contenido.add(new VentasModuloView(token, usuario, () -> seleccionar("dashboard")), "ventas");
 
-        contenido.add(new DashboardModuloPanel("Inventario / Almacén",
-            "Catálogo, lotes (FEFO), valorización y bajas",
-            Componentes.filaKpis(
-                Componentes.kpiCard("Valor del inventario", "—", "Costo valorizado", Tono.NEUTRO),
-                Componentes.kpiCard("Productos activos", "—", "En catálogo", Tono.NEUTRO),
-                Componentes.kpiCard("Bajo stock", "—", "Bajo el mínimo", Tono.ADVERTENCIA),
-                Componentes.kpiCard("Por vencer ≤ 30d", "—", "Lotes próximos", Tono.ADVERTENCIA)),
-            "Entradas vs. Salidas",
-            new String[]{"Catálogo", "Lotes y vencimientos", "Bajas"}, accionesInventario()), "inventario");
+        // Inventario / Almacén: vista de módulo con pestañas dentro de la shell (M2).
+        // El botón "Generar OC" de Reposición navega al módulo Compras.
+        contenido.add(new InventarioModuloView(token, usuario,
+            () -> seleccionar("dashboard"), () -> seleccionar("compras")), "inventario");
 
         contenido.add(new DashboardModuloPanel("Compras / Aprovisionamiento",
             "Proveedores, órdenes de compra, recepción y cuentas por pagar",
@@ -213,31 +208,6 @@ public class MainShell extends JFrame {
                 Componentes.kpiCard("Evaluaciones pend.", "—", "Por revisar", Tono.ADVERTENCIA)),
             "Costo de planilla",
             new String[]{"Empleados", "Asistencia", "Planilla"}, accionesRRHH()), "rrhh");
-    }
-
-    /** Acciones rápidas del módulo Inventario (M2 operativo). */
-    private JComponent accionesInventario() {
-        JPanel wrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        wrap.setOpaque(false);
-
-        JButton btnCatalogo = GalaxTheme.botonSecundario("Catálogo");
-        btnCatalogo.addActionListener(e -> new InventarioCatalogoView(token).setVisible(true));
-        wrap.add(btnCatalogo);
-
-        JButton btnLotes = GalaxTheme.botonSecundario("Lotes FEFO");
-        btnLotes.addActionListener(e -> new LotesFEFOView(token).setVisible(true));
-        wrap.add(btnLotes);
-
-        if (usuario.esAdministrador() || usuario.esGerente()) {
-            JButton btnIngreso = GalaxTheme.botonSecundario("Ingreso");
-            btnIngreso.addActionListener(e -> new IngresoMercaderiaView(token).setVisible(true));
-            wrap.add(btnIngreso);
-
-            JButton btnBajas = GalaxTheme.botonPrimario("Bajas");
-            btnBajas.addActionListener(e -> new BajasInventarioView(token).setVisible(true));
-            wrap.add(btnBajas);
-        }
-        return wrap;
     }
 
     /** Acciones rápidas del módulo Compras (M3 operativo). */

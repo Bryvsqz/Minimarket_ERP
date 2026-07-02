@@ -165,6 +165,62 @@ public class ProductoDAO extends BaseDAO {
         }
     }
 
+    // ── Consultas de inventario (valorización y dashboard, RF-INV-02) ─────────
+
+    /** Valor total del inventario activo a costo promedio = Σ(stock × costo_promedio). */
+    public BigDecimal valorTotalInventario(Connection conn) throws SQLException {
+        String sql = "SELECT COALESCE(SUM(stock * costo_promedio),0) FROM producto WHERE estado='ACTIVO'";
+        try (Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery(sql)) {
+            rs.next();
+            return rs.getBigDecimal(1);
+        }
+    }
+
+    /** Número de productos activos (catálogo vigente). */
+    public int contarActivos(Connection conn) throws SQLException {
+        String sql = "SELECT COUNT(*) FROM producto WHERE estado='ACTIVO'";
+        try (Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery(sql)) {
+            rs.next();
+            return rs.getInt(1);
+        }
+    }
+
+    /**
+     * Valorización del inventario agrupada por categoría (productos, unidades y valor a
+     * costo promedio). Solo categorías con productos activos, de mayor a menor valor.
+     */
+    public List<FilaValorizacion> valorizacionPorCategoria(Connection conn) throws SQLException {
+        String sql = "SELECT c.nombre, COUNT(p.id_producto) productos, "
+                   + "COALESCE(SUM(p.stock),0) unidades, "
+                   + "COALESCE(SUM(p.stock * p.costo_promedio),0) valor "
+                   + "FROM categoria c JOIN producto p "
+                   + "  ON p.id_categoria = c.id_categoria AND p.estado='ACTIVO' "
+                   + "GROUP BY c.id_categoria, c.nombre "
+                   + "ORDER BY valor DESC, c.nombre";
+        try (Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery(sql)) {
+            List<FilaValorizacion> lista = new ArrayList<>();
+            while (rs.next())
+                lista.add(new FilaValorizacion(rs.getString("nombre"), rs.getInt("productos"),
+                    rs.getLong("unidades"), rs.getBigDecimal("valor")));
+            return lista;
+        }
+    }
+
+    /** Fila de la tabla de valorización por categoría (RF-INV-02). */
+    public static class FilaValorizacion {
+        public final String categoria;
+        public final int productos;
+        public final long unidades;
+        public final BigDecimal valor;
+        public FilaValorizacion(String categoria, int productos, long unidades, BigDecimal valor) {
+            this.categoria = categoria; this.productos = productos;
+            this.unidades = unidades; this.valor = valor;
+        }
+    }
+
     // ── Mapeo ───────────────────────────────────────────────────────────────
     private Producto mapear(ResultSet rs) throws SQLException {
         Producto p = new Producto();

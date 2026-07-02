@@ -158,6 +158,7 @@ public class DashboardGeneralPanel extends JPanel {
         JLabel a = new JLabel(accion);
         a.setFont(GalaxTheme.FUENTE_CAPTION);
         a.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
+        a.setBorder(new EmptyBorder(0, 0, 0, 3)); // evita recorte del último glifo
 
         fila.add(l, BorderLayout.WEST);
         fila.add(a, BorderLayout.EAST);

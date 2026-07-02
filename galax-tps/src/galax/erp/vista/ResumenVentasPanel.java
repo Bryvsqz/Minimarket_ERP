@@ -5,6 +5,7 @@ import galax.erp.controlador.VentasConsultaController.PanelMes;
 import galax.erp.controlador.VentasConsultaController.SerieKpis;
 import galax.erp.persistencia.dao.VentaDAO.TopProducto;
 import galax.erp.vista.componentes.Componentes;
+import galax.erp.vista.componentes.PanelColumna;
 import galax.util.GalaxTheme;
 
 import org.knowm.xchart.CategoryChart;
@@ -50,14 +51,9 @@ public class ResumenVentasPanel extends JPanel {
         setLayout(new BorderLayout());
         setBackground(GalaxTheme.FONDO_PRINCIPAL);
 
-        JPanel raiz = new JPanel();
-        raiz.setLayout(new BoxLayout(raiz, BoxLayout.Y_AXIS));
+        JPanel raiz = new PanelColumna();
         raiz.setBackground(GalaxTheme.FONDO_PRINCIPAL);
         raiz.setBorder(new EmptyBorder(6, 2, 6, 2));
-
-        // Barra GLOBAL de rango (aplica a los 3 gráficos)
-        raiz.add(construirBarraRango());
-        raiz.add(Box.createRigidArea(new Dimension(0, 12)));
 
         kpiContainer = new JPanel(new BorderLayout());
         kpiContainer.setOpaque(false);
@@ -86,26 +82,17 @@ public class ResumenVentasPanel extends JPanel {
         actualizarRango();
     }
 
-    // ── Barra global de rango ─────────────────────────────────────────────────
-    private JComponent construirBarraRango() {
-        JPanel barra = new JPanel(new BorderLayout());
-        barra.setOpaque(false);
-        barra.setAlignmentX(Component.LEFT_ALIGNMENT);
-        barra.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
-
-        JLabel lbl = new JLabel("Período del resumen");
-        lbl.setFont(GalaxTheme.FUENTE_BODY_BOLD);
-        lbl.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
-        barra.add(lbl, BorderLayout.WEST);
-        barra.add(construirBotonesRango(), BorderLayout.EAST);
-        return barra;
-    }
-
+    /**
+     * Tira de botones del rango: FULL WIDTH dentro del card del gráfico (espejo del
+     * mockup). El rango sigue siendo GLOBAL: al cambiarlo se actualizan KPIs, el
+     * gráfico de línea, la dona de métodos de pago y el top de productos.
+     */
     private JComponent construirBotonesRango() {
         JPanel seg = new JPanel(new GridLayout(1, 5, 0, 0));
         seg.setOpaque(false);
         seg.setBorder(BorderFactory.createLineBorder(GalaxTheme.BORDE, 1, true));
-        seg.setPreferredSize(new Dimension(330, 28));
+        seg.setAlignmentX(Component.LEFT_ALIGNMENT);
+        seg.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
         ButtonGroup g = new ButtonGroup();
         String[] etqs = {"Día", "Semana", "Mes", "Año", "Histórico"};
         String[] vals = {VentasConsultaController.DIA, VentasConsultaController.SEMANA,
@@ -167,25 +154,34 @@ public class ResumenVentasPanel extends JPanel {
         kpiContainer.repaint();
     }
 
-    // ── Card del gráfico de línea (sin botones: el rango es global) ───────────
+    /** Card del gráfico de línea: título (dinámico) → tira de rango ancha → gráfico. */
     private JComponent construirCardGrafico() {
-        JPanel card = new JPanel(new BorderLayout(0, 9));
+        JPanel card = new JPanel();
+        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
         card.setBackground(GalaxTheme.FONDO_PANEL);
         card.setBorder(BorderFactory.createCompoundBorder(
             BorderFactory.createLineBorder(GalaxTheme.BORDE, 1, true),
             new EmptyBorder(12, 14, 12, 14)));
         card.setAlignmentX(Component.LEFT_ALIGNMENT);
-        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 250));
+        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 270));
 
         lblChartTitulo = new JLabel("Ventas de la semana");
         lblChartTitulo.setFont(GalaxTheme.FUENTE_BODY_BOLD);
         lblChartTitulo.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
-        card.add(lblChartTitulo, BorderLayout.NORTH);
+        lblChartTitulo.setAlignmentX(Component.LEFT_ALIGNMENT);
+        lblChartTitulo.setBorder(new EmptyBorder(0, 0, 0, 3));
+        card.add(lblChartTitulo);
+        card.add(Box.createRigidArea(new Dimension(0, 9)));
+
+        JComponent botones = construirBotonesRango();
+        card.add(botones);
+        card.add(Box.createRigidArea(new Dimension(0, 9)));
 
         chartContainer = new JPanel(new BorderLayout());
         chartContainer.setBackground(GalaxTheme.FONDO_PANEL);
+        chartContainer.setAlignmentX(Component.LEFT_ALIGNMENT);
         chartContainer.setPreferredSize(new Dimension(640, 175));
-        card.add(chartContainer, BorderLayout.CENTER);
+        card.add(chartContainer);
         return card;
     }
 
@@ -282,6 +278,7 @@ public class ResumenVentasPanel extends JPanel {
             JLabel monto = new JLabel(Fmt.solesMiles(p.monto));
             monto.setFont(GalaxTheme.FUENTE_CAPTION);
             monto.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
+            monto.setBorder(new EmptyBorder(0, 0, 0, 3));
             fila.add(nombre, BorderLayout.WEST);
             fila.add(monto, BorderLayout.EAST);
             lista.add(fila);
@@ -327,6 +324,7 @@ public class ResumenVentasPanel extends JPanel {
         JLabel rangoLbl = new JLabel(Fmt.solesMiles(mes.metaAlcanzado) + " de " + Fmt.solesMiles(mes.metaObjetivo));
         rangoLbl.setFont(GalaxTheme.FUENTE_CAPTION);
         rangoLbl.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
+        rangoLbl.setBorder(new EmptyBorder(0, 0, 0, 3));
         top.add(rangoLbl, BorderLayout.EAST);
         card.add(top, BorderLayout.NORTH);
 
@@ -341,6 +339,7 @@ public class ResumenVentasPanel extends JPanel {
         JLabel lblNota = new JLabel(nota);
         lblNota.setFont(GalaxTheme.FUENTE_CAPTION);
         lblNota.setForeground(GalaxTheme.EXITO);
+        lblNota.setBorder(new EmptyBorder(0, 0, 0, 3));
         card.add(lblNota, BorderLayout.SOUTH);
         return card;
     }
@@ -372,6 +371,7 @@ public class ResumenVentasPanel extends JPanel {
         JLabel l = new JLabel(texto);
         l.setFont(GalaxTheme.FUENTE_CAPTION);
         l.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
+        l.setBorder(new EmptyBorder(0, 0, 0, 3));
         p.add(cuadro);
         p.add(l);
         return p;

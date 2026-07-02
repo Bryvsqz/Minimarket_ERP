@@ -66,11 +66,13 @@ public final class Componentes {
         lblMetrica.setFont(new Font("Segoe UI", Font.BOLD, 22));
         lblMetrica.setForeground(tono == Tono.CRITICO ? GalaxTheme.ACCION_CRITICA : GalaxTheme.TEXTO_PRINCIPAL);
         lblMetrica.setAlignmentX(Component.LEFT_ALIGNMENT);
+        lblMetrica.setBorder(new EmptyBorder(0, 0, 0, 3)); // evita recorte del último glifo
 
         JLabel lblSubtitulo = new JLabel(subtitulo);
         lblSubtitulo.setFont(GalaxTheme.FUENTE_CAPTION);
         lblSubtitulo.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
         lblSubtitulo.setAlignmentX(Component.LEFT_ALIGNMENT);
+        lblSubtitulo.setBorder(new EmptyBorder(0, 0, 0, 3));
 
         JPanel contenido = new JPanel();
         contenido.setLayout(new BoxLayout(contenido, BoxLayout.Y_AXIS));
@@ -137,11 +139,13 @@ public final class Componentes {
         t.setFont(new Font("Segoe UI", Font.BOLD, 24));
         t.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
         t.setAlignmentX(Component.LEFT_ALIGNMENT);
+        t.setBorder(new EmptyBorder(0, 0, 0, 3)); // evita recorte del último glifo
 
         JLabel s = new JLabel(subtitulo);
         s.setFont(GalaxTheme.FUENTE_BODY);
         s.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
         s.setAlignmentX(Component.LEFT_ALIGNMENT);
+        s.setBorder(new EmptyBorder(0, 0, 0, 3));
 
         p.add(t);
         p.add(Box.createRigidArea(new Dimension(0, 4)));
@@ -183,10 +187,12 @@ public final class Componentes {
         JLabel t = new JLabel(titulo);
         t.setFont(GalaxTheme.FUENTE_CAPTION);
         t.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
+        t.setBorder(new EmptyBorder(0, 0, 0, 3)); // evita recorte del último glifo
 
         JLabel m = new JLabel(metrica);
         m.setFont(new Font("Segoe UI", Font.BOLD, 18));
         m.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
+        m.setBorder(new EmptyBorder(0, 0, 0, 3));
 
         card.add(t, BorderLayout.NORTH);
         card.add(m, BorderLayout.SOUTH);
