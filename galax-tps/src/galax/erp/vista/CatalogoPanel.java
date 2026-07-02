@@ -87,10 +87,7 @@ public class CatalogoPanel extends JPanel {
         JPanel derecha = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         derecha.setOpaque(false);
         if (esAdmin) {
-            JButton btnEditar = GalaxTheme.botonSecundario("Editar");
-            btnEditar.addActionListener(e -> editarSeleccionado());
-            derecha.add(btnEditar);
-
+            // La edición es por doble clic sobre la fila (sin botón, como el mockup).
             JButton btnNuevo = GalaxTheme.botonPrimario("Nuevo producto");
             btnNuevo.addActionListener(e -> abrirEditor(null));
             derecha.add(btnNuevo);
@@ -160,12 +157,6 @@ public class CatalogoPanel extends JPanel {
         }
         mostrarInfo(filtrados.size() + " de " + todos.size() + " producto(s)"
             + (esAdmin ? "  ·  doble clic para editar; doble clic en Estado para activar/inactivar" : ""));
-    }
-
-    private void editarSeleccionado() {
-        int fila = tabla.getSelectedRow();
-        if (fila < 0 || fila >= filtrados.size()) { mostrarError("Seleccione un producto primero."); return; }
-        abrirEditor(filtrados.get(fila));
     }
 
     /** Abre el editor modal (null = nuevo). Al guardar recarga el catálogo desde la BD. */

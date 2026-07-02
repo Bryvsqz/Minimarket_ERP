@@ -57,6 +57,15 @@ public class OrdenCompraDAO extends BaseDAO {
         }
     }
 
+    /** Nº de órdenes del proveedor: si tiene, no puede eliminarse (solo inactivarse). */
+    public int contarPorProveedor(Connection conn, int idProveedor) throws SQLException {
+        String sql = "SELECT COUNT(*) FROM orden_compra WHERE id_proveedor = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, idProveedor);
+            try (ResultSet rs = ps.executeQuery()) { rs.next(); return rs.getInt(1); }
+        }
+    }
+
     /** Crea una OC nueva; la BD asigna id_orden con SERIAL. */
     public int crear(Connection conn, OrdenCompra oc) throws SQLException {
         String sql = "INSERT INTO orden_compra " +

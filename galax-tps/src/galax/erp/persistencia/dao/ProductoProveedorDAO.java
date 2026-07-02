@@ -5,7 +5,9 @@ import galax.erp.persistencia.BaseDAO;
 
 import java.sql.*;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /** ProductoProveedorDAO — tabla puente N:M producto–proveedor (RF-COM-01). */
 public class ProductoProveedorDAO extends BaseDAO {
@@ -33,6 +35,17 @@ public class ProductoProveedorDAO extends BaseDAO {
                 while (rs.next()) lista.add(mapear(rs));
                 return lista;
             }
+        }
+    }
+
+    /** Conteo de productos vinculados por proveedor (columna "Prod." del maestro). */
+    public Map<Integer, Integer> contarPorProveedor(Connection conn) throws SQLException {
+        String sql = "SELECT id_proveedor, COUNT(*) FROM producto_proveedor GROUP BY id_proveedor";
+        try (PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            Map<Integer, Integer> conteos = new HashMap<>();
+            while (rs.next()) conteos.put(rs.getInt(1), rs.getInt(2));
+            return conteos;
         }
     }
 

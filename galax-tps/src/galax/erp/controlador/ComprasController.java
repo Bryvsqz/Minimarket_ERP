@@ -8,6 +8,7 @@ import galax.erp.seguridad.GestorSesion;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 /**
  * ComprasController — lógica de negocio del módulo Compras / Aprovisionamiento (M3).
@@ -93,9 +94,8 @@ public class ComprasController {
         if (ruc == null || !ruc.trim().matches("^[0-9]{11}$"))
             return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
                 "El RUC debe tener exactamente 11 dígitos numéricos.");
-        if (razonSocial == null || razonSocial.isBlank())
-            return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
-                "La razón social es obligatoria.");
+        ResultadoCompras invalido = validarDatosProveedor(razonSocial, contacto, telefono);
+        if (invalido != null) return invalido;
         try {
             return BaseDAO.enTransaccion(conn -> {
                 Proveedor existente = provDAO.buscarPorRuc(conn, ruc.trim());
@@ -105,8 +105,8 @@ public class ComprasController {
                 Proveedor p = new Proveedor();
                 p.setRuc(ruc.trim());
                 p.setRazonSocial(razonSocial.trim());
-                if (contacto != null && !contacto.isBlank()) p.setContacto(contacto.trim());
-                if (telefono != null && !telefono.isBlank()) p.setTelefono(telefono.trim());
+                p.setContacto(contacto.trim());
+                p.setTelefono(telefono.trim());
                 if (condicionPago != null) p.setCondicionPago(condicionPago);
                 provDAO.crear(conn, p);
                 return ResultadoCompras.ok("Proveedor creado (ID " + p.getId() + ").", p);
@@ -124,15 +124,17 @@ public class ComprasController {
         if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR))
             return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
                 "Solo el administrador puede editar proveedores.");
+        ResultadoCompras invalido = validarDatosProveedor(razonSocial, contacto, telefono);
+        if (invalido != null) return invalido;
         try {
             return BaseDAO.enTransaccion(conn -> {
                 Proveedor p = provDAO.buscarPorId(conn, idProveedor);
                 if (p == null)
                     return ResultadoCompras.error(ResultadoCompras.Estado.NO_ENCONTRADO,
                         "Proveedor no encontrado.");
-                if (razonSocial != null && !razonSocial.isBlank()) p.setRazonSocial(razonSocial.trim());
-                p.setContacto(contacto != null && !contacto.isBlank() ? contacto.trim() : null);
-                p.setTelefono(telefono != null && !telefono.isBlank() ? telefono.trim() : null);
+                p.setRazonSocial(razonSocial.trim());
+                p.setContacto(contacto.trim());
+                p.setTelefono(telefono.trim());
                 if (condicionPago != null) p.setCondicionPago(condicionPago);
                 if (estado != null) p.setEstado(estado);
                 provDAO.actualizar(conn, p);
@@ -142,6 +144,115 @@ public class ComprasController {
             return ResultadoCompras.error(ResultadoCompras.Estado.ERROR_SISTEMA,
                 "Error al actualizar proveedor: " + e.getMessage());
         }
+    }
+
+    /** Reglas de datos del proveedor: todos los campos obligatorios, teléfono de 9 dígitos. */
+    private static ResultadoCompras validarDatosProveedor(String razonSocial, String contacto, String telefono) {
+        if (razonSocial == null || razonSocial.isBlank())
+            return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                "La razón social es obligatoria.");
+        if (contacto == null || contacto.isBlank())
+            return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                "La persona de contacto es obligatoria.");
+        if (telefono == null || !telefono.trim().matches("^[0-9]{9}$"))
+            return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                "El teléfono debe tener exactamente 9 dígitos.");
+        return null;
+    }
+
+    /** Cambia solo el estado (inactivar / reactivar desde el maestro; borrado lógico). */
+    public static ResultadoCompras cambiarEstadoProveedor(String token, int idProveedor, String estado) {
+        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR))
+            return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
+                "Solo el administrador puede inactivar o reactivar proveedores.");
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                Proveedor p = provDAO.buscarPorId(conn, idProveedor);
+                if (p == null)
+                    return ResultadoCompras.error(ResultadoCompras.Estado.NO_ENCONTRADO,
+                        "Proveedor no encontrado.");
+                p.setEstado(estado);
+                provDAO.actualizar(conn, p);
+                return ResultadoCompras.ok("Proveedor "
+                    + (Proveedor.ESTADO_ACTIVO.equals(estado) ? "reactivado." : "inactivado."), p);
+            });
+        } catch (Exception e) {
+            return ResultadoCompras.error(ResultadoCompras.Estado.ERROR_SISTEMA,
+                "Error al cambiar el estado: " + e.getMessage());
+        }
+    }
+
+    /** true si ya existe un proveedor con ese RUC (validación en vivo del editor). */
+    public static boolean existeProveedorConRuc(String token, String ruc) {
+        if (!GestorSesion.esValido(token)) return false;
+        try {
+            return BaseDAO.enTransaccion(conn -> provDAO.buscarPorRuc(conn, ruc) != null);
+        } catch (Exception e) { return false; }
+    }
+
+    /** Conteo de productos vinculados por proveedor (columna "Prod." del maestro). */
+    public static Map<Integer, Integer> contarProductosPorProveedor(String token) {
+        if (!GestorSesion.esValido(token)) return Map.of();
+        try {
+            return BaseDAO.enTransaccion(conn -> ppDAO.contarPorProveedor(conn));
+        } catch (Exception e) { return Map.of(); }
+    }
+
+    /** Productos que suministra un proveedor (tabla del editor). */
+    public static List<ProductoProveedor> listarProductosDeProveedor(String token, int idProveedor) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        try {
+            return BaseDAO.enTransaccion(conn -> ppDAO.listarPorProveedor(conn, idProveedor));
+        } catch (Exception e) { return List.of(); }
+    }
+
+    /** Vincula (o actualiza el costo de referencia de) un producto al proveedor. */
+    public static ResultadoCompras vincularProductoProveedor(String token,
+            int idProducto, int idProveedor, BigDecimal costoRef) {
+        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR))
+            return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
+                "Solo el administrador puede editar proveedores.");
+        if (costoRef == null || costoRef.signum() < 0)
+            return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                "El costo de referencia no puede ser negativo.");
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                ProductoProveedor pp = new ProductoProveedor();
+                pp.setIdProducto(idProducto);
+                pp.setIdProveedor(idProveedor);
+                pp.setPrecioCostoRef(costoRef);
+                ppDAO.vincular(conn, pp);
+                return ResultadoCompras.ok("Producto vinculado al proveedor.");
+            });
+        } catch (Exception e) {
+            return ResultadoCompras.error(ResultadoCompras.Estado.ERROR_SISTEMA,
+                "Error al vincular el producto: " + e.getMessage());
+        }
+    }
+
+    /** Quita un producto de la lista que suministra el proveedor. */
+    public static ResultadoCompras desvincularProductoProveedor(String token,
+            int idProducto, int idProveedor) {
+        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR))
+            return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
+                "Solo el administrador puede editar proveedores.");
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                ppDAO.desvincular(conn, idProducto, idProveedor);
+                return ResultadoCompras.ok("Producto quitado del proveedor.");
+            });
+        } catch (Exception e) {
+            return ResultadoCompras.error(ResultadoCompras.Estado.ERROR_SISTEMA,
+                "Error al quitar el producto: " + e.getMessage());
+        }
+    }
+
+    /** Nº de órdenes del proveedor (activa el aviso "no puede eliminarse, solo inactivarse"). */
+    public static int contarOrdenesDeProveedor(String token, int idProveedor) {
+        if (!GestorSesion.esValido(token)) return 0;
+        try {
+            return BaseDAO.enTransaccion(conn -> ocDAO.contarPorProveedor(conn, idProveedor));
+        } catch (Exception e) { return 0; }
     }
 
     // ── ÓRDENES DE COMPRA ─────────────────────────────────────────────────────
