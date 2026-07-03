@@ -4,6 +4,8 @@ import galax.erp.controlador.ComprasController;
 import galax.erp.dominio.DetalleOrdenCompra;
 import galax.erp.dominio.OrdenCompra;
 import galax.erp.dominio.Proveedor;
+import galax.erp.util.ExportadorErp;
+import galax.erp.util.ExportadorErp.Doc;
 import galax.erp.vista.componentes.Componentes;
 import galax.util.GalaxTheme;
 
@@ -51,8 +53,11 @@ public class DetalleOcTicketDialog extends JDialog {
         JPanel pie = new JPanel(new FlowLayout(FlowLayout.RIGHT, 9, 10));
         pie.setBackground(GalaxTheme.FONDO_PRINCIPAL);
         pie.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, GalaxTheme.BORDE));
+        JButton btnExportar = GalaxTheme.botonSecundario("Exportar PDF");
+        btnExportar.addActionListener(e -> exportar(oc, proveedor, detalles, nombresProductos));
         JButton btnCerrar = GalaxTheme.botonGhost("Cerrar");
         btnCerrar.addActionListener(e -> dispose());
+        pie.add(btnExportar);
         pie.add(btnCerrar);
         add(pie, BorderLayout.SOUTH);
 
@@ -140,6 +145,27 @@ public class DetalleOcTicketDialog extends JDialog {
     private static String centrar(String s) {
         int pad = Math.max(0, (ANCHO - s.length()) / 2);
         return " ".repeat(pad) + s;
+    }
+
+    // ── Exportar (documento operativo para el proveedor) ─────────────────────
+
+    private void exportar(OrdenCompra oc, Proveedor prov,
+                          List<DetalleOrdenCompra> detalles, Map<Integer, String> nombres) {
+        Doc doc = new Doc(String.format("Orden de compra OC-%04d", oc.getId()))
+            .meta("Proveedor", prov != null ? prov.getRazonSocial() + " · RUC " + prov.getRuc() : "—")
+            .meta("Fecha de emisión", oc.getFechaEmision() != null ? oc.getFechaEmision().format(FMT) : "—")
+            .meta("Estado", EstadosOc.etiqueta(oc.getEstado()));
+        List<String[]> filas = new java.util.ArrayList<>();
+        for (DetalleOrdenCompra d : detalles) {
+            String nombre = nombres.getOrDefault(d.getIdProducto(), "Producto " + d.getIdProducto());
+            String subtotal = Fmt.dec(d.getCostoUnitario().multiply(java.math.BigDecimal.valueOf(d.getCantidad())));
+            filas.add(new String[]{nombre, String.valueOf(d.getCantidad()), Fmt.dec(d.getCostoUnitario()), subtotal});
+        }
+        doc.tabla(new String[]{"Producto", "Cant.", "Costo unit.", "Subtotal"}, filas)
+           .par("Total de la orden", Fmt.soles(oc.getTotal()));
+        if (oc.getObservacion() != null && !oc.getObservacion().isBlank())
+            doc.par("Observación", oc.getObservacion());
+        ExportadorErp.exportarDesde(this, String.format("orden_compra_oc_%04d", oc.getId()), doc);
     }
 
     private static String recortar(String s, int max) {

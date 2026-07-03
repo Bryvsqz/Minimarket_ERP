@@ -3,6 +3,8 @@ package galax.erp.vista;
 import galax.erp.controlador.FinanzasController;
 import galax.erp.controlador.FinanzasController.ResultadoFinanzas;
 import galax.erp.dominio.Gasto;
+import galax.erp.util.ExportadorErp;
+import galax.erp.util.ExportadorErp.Doc;
 import galax.erp.vista.componentes.Componentes;
 import galax.erp.vista.componentes.ToggleSegmentado;
 import galax.util.GalaxTheme;
@@ -59,9 +61,12 @@ public class GastosPanel extends JPanel {
         JPanel der = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         der.setOpaque(false);
         selector = new PeriodoSelector(this::refrescar);
+        JButton btnExportar = GalaxTheme.botonSecundario("Exportar");
+        btnExportar.addActionListener(e -> exportar());
         JButton btnNuevo = GalaxTheme.botonPrimario("Registrar gasto");
         btnNuevo.addActionListener(e -> abrirDialogoGasto());
         der.add(selector);
+        der.add(btnExportar);
         der.add(btnNuevo);
 
         barra.add(titulo, BorderLayout.WEST);
@@ -161,6 +166,31 @@ public class GastosPanel extends JPanel {
                 Fmt.dec(g.getMonto())
             });
         }
+    }
+
+    // ── Exportar ─────────────────────────────────────────────────────────────
+
+    private void exportar() {
+        String periodo = selector.periodo();
+        List<Gasto> gastos = FinanzasController.listarGastos(token, periodo);
+        List<String[]> filas = new java.util.ArrayList<>();
+        for (Gasto g : gastos)
+            filas.add(new String[]{
+                g.getFecha() != null ? g.getFecha().format(FMT_FECHA) : "—",
+                g.getCategoria(),
+                g.getDescripcion() != null ? g.getDescripcion() : "",
+                Fmt.dec(g.getMonto())
+            });
+        Doc doc = new Doc("Gastos operativos")
+            .meta("Período", periodo)
+            .par("Alquiler", lblAlquiler.getText())
+            .par("Servicios", lblServicios.getText())
+            .par("Personal", lblPersonal.getText())
+            .par("Otros", lblOtros.getText())
+            .par("Total", lblTotal.getText())
+            .seccion("Detalle del período")
+            .tabla(new String[]{"Fecha", "Categoría", "Descripción", "Monto (S/)"}, filas);
+        ExportadorErp.exportarDesde(this, "gastos_" + periodo, doc);
     }
 
     // ── Diálogo — Registrar gasto (RF-FIN-02) ────────────────────────────────

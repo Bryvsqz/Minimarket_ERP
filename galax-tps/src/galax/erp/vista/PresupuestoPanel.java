@@ -5,6 +5,8 @@ import galax.erp.controlador.FinanzasController.LineaPresupuesto;
 import galax.erp.controlador.FinanzasController.ResultadoFinanzas;
 import galax.erp.dominio.Gasto;
 import galax.erp.seguridad.GestorSesion;
+import galax.erp.util.ExportadorErp;
+import galax.erp.util.ExportadorErp.Doc;
 import galax.erp.vista.componentes.Componentes;
 import galax.util.GalaxTheme;
 
@@ -92,7 +94,10 @@ public class PresupuestoPanel extends JPanel {
         JPanel der = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         der.setOpaque(false);
         selector = new PeriodoSelector(this::refrescar);
+        JButton btnExportar = GalaxTheme.botonSecundario("Exportar");
+        btnExportar.addActionListener(e -> exportar());
         der.add(selector);
+        der.add(btnExportar);
         if (esGerente) {
             JButton btnDef = GalaxTheme.botonPrimario("Definir presupuesto");
             btnDef.addActionListener(e -> abrirDialogoPresupuesto());
@@ -246,6 +251,23 @@ public class PresupuestoPanel extends JPanel {
         } else {
             panelAlerta.setVisible(false);
         }
+    }
+
+    // ── Exportar ─────────────────────────────────────────────────────────────
+
+    private void exportar() {
+        String periodo = selector.periodo();
+        List<String[]> filas = new ArrayList<>();
+        for (int i = 0; i < modeloPresupuesto.getRowCount(); i++)
+            filas.add(new String[]{
+                String.valueOf(modeloPresupuesto.getValueAt(i, 0)), String.valueOf(modeloPresupuesto.getValueAt(i, 1)),
+                String.valueOf(modeloPresupuesto.getValueAt(i, 2)), String.valueOf(modeloPresupuesto.getValueAt(i, 3)),
+                String.valueOf(modeloPresupuesto.getValueAt(i, 4)), String.valueOf(modeloPresupuesto.getValueAt(i, 5))
+            });
+        Doc doc = new Doc("Presupuesto vs. ejecución")
+            .meta("Período", periodo)
+            .tabla(new String[]{"Categoría", "Presup.", "Ejecutado", "Desv.", "Avance", "Estado"}, filas);
+        ExportadorErp.exportarDesde(this, "presupuesto_" + periodo, doc);
     }
 
     // ── Diálogo — Definir presupuesto (solo Gerente, RF-FIN-04) ──────────────

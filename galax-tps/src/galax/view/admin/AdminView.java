@@ -166,7 +166,6 @@ public class AdminView extends JFrame {
 
         Runnable accInv    = () -> new InventarioView(token).setVisible(true);
         Runnable accUsr    = () -> new UsuariosView(token).setVisible(true);
-        Runnable accRep    = () -> new ReportesView(token).setVisible(true);
         Runnable accCierre = () -> new CierreCajaView(token).setVisible(true);
         Runnable accDevol  = () -> new DevolucionesView(token).setVisible(true);
         Runnable accReimpr = () -> new ReimpresionView(token).setVisible(true);
@@ -174,14 +173,12 @@ public class AdminView extends JFrame {
         // Botones del menú lateral con etiqueta numérica para Alt+N.
         JButton b1 = crearBotonModuloActivo("Inventario",         "1", "Inventario - Alt+1",   accInv);
         JButton b2 = crearBotonModuloActivo("Usuarios",           "2", "Usuarios - Alt+2",     accUsr);
-        JButton b3 = crearBotonModuloActivo("Reportes de ventas", "3", "Reportes - Alt+3",     accRep);
         JButton b4 = crearBotonModuloActivo("Cierre de caja",     "4", "Cierre de caja - Alt+4", accCierre);
         JButton b5 = crearBotonModuloActivo("Devoluciones",       "5", "Devoluciones - Alt+5", accDevol);
         JButton b6 = crearBotonModuloActivo("Reimpresión",        "6", "Reimpresión - Alt+6",  accReimpr);
 
         menu.add(b1); menu.add(Box.createRigidArea(new Dimension(0, 4)));
         menu.add(b2); menu.add(Box.createRigidArea(new Dimension(0, 4)));
-        menu.add(b3); menu.add(Box.createRigidArea(new Dimension(0, 4)));
         menu.add(b4); menu.add(Box.createRigidArea(new Dimension(0, 4)));
         menu.add(b5); menu.add(Box.createRigidArea(new Dimension(0, 4)));
         menu.add(b6);
@@ -208,10 +205,6 @@ public class AdminView extends JFrame {
             im.put(KeyStroke.getKeyStroke(KeyEvent.VK_2, alt), "modUsr");
             am.put("modUsr", new AbstractAction() {
                 @Override public void actionPerformed(java.awt.event.ActionEvent e) { accUsr.run(); }
-            });
-            im.put(KeyStroke.getKeyStroke(KeyEvent.VK_3, alt), "modRep");
-            am.put("modRep", new AbstractAction() {
-                @Override public void actionPerformed(java.awt.event.ActionEvent e) { accRep.run(); }
             });
             im.put(KeyStroke.getKeyStroke(KeyEvent.VK_4, alt), "modCierre");
             am.put("modCierre", new AbstractAction() {

@@ -2,6 +2,8 @@ package galax.erp.vista;
 
 import galax.erp.controlador.FinanzasController;
 import galax.erp.controlador.FinanzasController.FlujoCaja;
+import galax.erp.util.ExportadorErp;
+import galax.erp.util.ExportadorErp.Doc;
 import galax.erp.vista.componentes.Componentes;
 import galax.util.GalaxTheme;
 
@@ -10,6 +12,7 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.math.BigDecimal;
+import java.util.List;
 
 /**
  * FlujoCajaPanel — pestaña "Flujo de caja" del módulo Finanzas (Could RF-FIN-03),
@@ -44,9 +47,17 @@ public class FlujoCajaPanel extends JPanel {
         JLabel titulo = new JLabel("Flujo de caja");
         titulo.setFont(GalaxTheme.FUENTE_BODY_BOLD);
         titulo.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
+
+        JPanel der = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        der.setOpaque(false);
         selector = new PeriodoSelector(this::refrescar);
+        JButton btnExportar = GalaxTheme.botonSecundario("Exportar");
+        btnExportar.addActionListener(e -> exportar());
+        der.add(selector);
+        der.add(btnExportar);
+
         barra.add(titulo, BorderLayout.WEST);
-        barra.add(selector, BorderLayout.EAST);
+        barra.add(der, BorderLayout.EAST);
         return barra;
     }
 
@@ -152,5 +163,25 @@ public class FlujoCajaPanel extends JPanel {
             "—",
             "−" + Fmt.dec(fc.egresosGastos)
         });
+    }
+
+    // ── Exportar ─────────────────────────────────────────────────────────────
+
+    private void exportar() {
+        String periodo = selector.periodo();
+        List<String[]> filas = new java.util.ArrayList<>();
+        for (int i = 0; i < modeloFlujo.getRowCount(); i++)
+            filas.add(new String[]{
+                String.valueOf(modeloFlujo.getValueAt(i, 0)), String.valueOf(modeloFlujo.getValueAt(i, 1)),
+                String.valueOf(modeloFlujo.getValueAt(i, 2)), String.valueOf(modeloFlujo.getValueAt(i, 3))
+            });
+        Doc doc = new Doc("Flujo de caja")
+            .meta("Período", periodo)
+            .par("Ingresos", lblIngresos.getText())
+            .par("Egresos", lblEgresos.getText())
+            .par("Saldo neto", lblSaldo.getText())
+            .seccion("Detalle por concepto")
+            .tabla(new String[]{"Concepto", "Efectivo (S/)", "Digital/Transf. (S/)", "Total (S/)"}, filas);
+        ExportadorErp.exportarDesde(this, "flujo_caja_" + periodo, doc);
     }
 }

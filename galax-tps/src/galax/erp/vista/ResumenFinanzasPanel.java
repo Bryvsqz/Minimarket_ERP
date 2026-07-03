@@ -2,8 +2,13 @@ package galax.erp.vista;
 
 import galax.erp.controlador.FinanzasController;
 import galax.erp.controlador.FinanzasController.EstadoResultados;
+import galax.erp.controlador.FinanzasController.FlujoCaja;
+import galax.erp.controlador.FinanzasController.IndicadoresFinancieros;
+import galax.erp.controlador.FinanzasController.InformeIgv;
 import galax.erp.controlador.FinanzasController.LineaPresupuesto;
 import galax.erp.controlador.FinanzasController.SerieFlujo;
+import galax.erp.util.ExportadorErp;
+import galax.erp.util.ExportadorErp.Doc;
 import galax.erp.vista.componentes.Componentes;
 import galax.erp.vista.componentes.PanelColumna;
 import galax.util.GalaxTheme;
@@ -62,6 +67,8 @@ public class ResumenFinanzasPanel extends JPanel {
         raiz.setBackground(GalaxTheme.FONDO_PRINCIPAL);
         raiz.setBorder(new EmptyBorder(6, 2, 6, 2));
 
+        raiz.add(construirEncabezado());
+        raiz.add(Box.createRigidArea(new Dimension(0, 10)));
         raiz.add(construirKpis(er));
         raiz.add(Box.createRigidArea(new Dimension(0, 13)));
 
@@ -82,6 +89,77 @@ public class ResumenFinanzasPanel extends JPanel {
         add(sp, BorderLayout.CENTER);
 
         actualizarRango();
+    }
+
+    /** Barra superior: solo el botón "Cierre mensual" (documento consolidado del período). */
+    private JComponent construirEncabezado() {
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        p.setOpaque(false);
+        p.setAlignmentX(Component.LEFT_ALIGNMENT);
+        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
+        JButton btnCierre = GalaxTheme.botonSecundario("Cierre mensual");
+        btnCierre.addActionListener(e -> generarCierreMensual());
+        p.add(btnCierre);
+        return p;
+    }
+
+    /** Documento PDF/CSV consolidado del período: estado de resultados, margen por
+     *  categoría, flujo de caja, presupuesto vs. ejecución, IGV e indicadores. */
+    private void generarCierreMensual() {
+        String periodo = FinanzasController.periodoActual();
+        EstadoResultados er = FinanzasController.obtenerEstadoResultados(token, periodo);
+        FlujoCaja fc = FinanzasController.obtenerFlujoCaja(token, periodo);
+        List<LineaPresupuesto> presupuesto = FinanzasController.obtenerPresupuesto(token, periodo);
+        InformeIgv igv = FinanzasController.informeIgv(token, periodo);
+        IndicadoresFinancieros ind = FinanzasController.indicadoresFinancieros(token, periodo);
+
+        Doc doc = new Doc("Cierre mensual").meta("Período", periodo);
+        if (er != null) {
+            doc.seccion("Estado de resultados")
+               .par("Ventas netas", Fmt.soles(er.ventasNetas))
+               .par("(−) Costo de mercadería vendida", Fmt.soles(er.costo))
+               .par("Margen bruto", Fmt.soles(er.margenBruto) + " (" + er.pctMargen() + "%)")
+               .par("(−) Gastos operativos", Fmt.soles(er.gastos))
+               .par("Resultado del período", Fmt.soles(er.resultado));
+            List<String[]> filasCat = new java.util.ArrayList<>();
+            for (Object[] c : er.porCategoria) {
+                BigDecimal vn = (BigDecimal) c[1], mb = (BigDecimal) c[3];
+                String pct = vn.signum() == 0 ? "0.0" : mb.multiply(BigDecimal.valueOf(100))
+                    .divide(vn, 1, RoundingMode.HALF_UP).toPlainString();
+                filasCat.add(new String[]{(String) c[0], Fmt.dec(vn), Fmt.dec(mb), pct + "%"});
+            }
+            doc.seccion("Margen por categoría")
+               .tabla(new String[]{"Categoría", "Ventas netas", "Margen", "%"}, filasCat);
+        }
+        if (fc != null) {
+            doc.seccion("Flujo de caja")
+               .par("Ingresos", Fmt.soles(fc.totalIngresos()))
+               .par("Egresos", Fmt.soles(fc.totalEgresos()))
+               .par("Saldo neto", Fmt.soles(fc.saldoNeto()));
+        }
+        if (!presupuesto.isEmpty()) {
+            List<String[]> filasPres = new java.util.ArrayList<>();
+            for (LineaPresupuesto l : presupuesto)
+                filasPres.add(new String[]{l.categoria, Fmt.dec(l.presupuestado), Fmt.dec(l.ejecutado),
+                    l.pctAvance() + "%", l.estado()});
+            doc.seccion("Presupuesto vs. ejecución")
+               .tabla(new String[]{"Categoría", "Presup.", "Ejecutado", "Avance", "Estado"}, filasPres);
+        }
+        if (igv != null) {
+            BigDecimal saldo = igv.saldo();
+            doc.seccion("Informe IGV")
+               .par("Débito fiscal", Fmt.soles(igv.debitoFiscal))
+               .par("Crédito fiscal", Fmt.soles(igv.creditoFiscal))
+               .par(saldo.signum() >= 0 ? "IGV a pagar" : "Saldo a favor", Fmt.soles(saldo.abs()));
+        }
+        if (ind != null) {
+            doc.seccion("Indicadores financieros")
+               .par("Renta estimada", Fmt.soles(ind.rentaEstimada))
+               .par("Utilidad neta", Fmt.soles(ind.utilidadNeta))
+               .par("ROI", ind.roi() != null ? ind.roi().setScale(1, RoundingMode.HALF_UP) + "%" : "—")
+               .par("ROE", ind.roe() != null ? ind.roe().setScale(1, RoundingMode.HALF_UP) + "%" : "—");
+        }
+        ExportadorErp.exportarDesde(this, "cierre_mensual_" + periodo, doc);
     }
 
     // ── KPIs del mes ──────────────────────────────────────────────────────────

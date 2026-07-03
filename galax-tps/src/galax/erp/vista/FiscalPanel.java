@@ -3,6 +3,8 @@ package galax.erp.vista;
 import galax.erp.controlador.FinanzasController;
 import galax.erp.controlador.FinanzasController.IndicadoresFinancieros;
 import galax.erp.controlador.FinanzasController.InformeIgv;
+import galax.erp.util.ExportadorErp;
+import galax.erp.util.ExportadorErp.Doc;
 import galax.erp.vista.componentes.PanelColumna;
 import galax.util.GalaxTheme;
 
@@ -61,13 +63,23 @@ public class FiscalPanel extends JPanel {
         izq.add(titulo);
         izq.add(sub);
 
+        JPanel der = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        der.setOpaque(false);
         selector = new PeriodoSelector(this::refrescar);
+        JButton btnExportar = GalaxTheme.botonSecundario("Exportar");
+        btnExportar.addActionListener(e -> exportar());
+        der.add(selector);
+        der.add(btnExportar);
+
         barra.add(izq, BorderLayout.WEST);
-        barra.add(selector, BorderLayout.EAST);
+        barra.add(der, BorderLayout.EAST);
         return barra;
     }
 
     // ── Datos ────────────────────────────────────────────────────────────────
+
+    private InformeIgv igvActual;
+    private IndicadoresFinancieros indActual;
 
     private void refrescar(String periodo) {
         SwingWorker<Void, Void> worker = new SwingWorker<>() {
@@ -78,7 +90,7 @@ public class FiscalPanel extends JPanel {
                 ind = FinanzasController.indicadoresFinancieros(token, periodo);
                 return null;
             }
-            @Override protected void done() { pintar(igv, ind); }
+            @Override protected void done() { igvActual = igv; indActual = ind; pintar(igv, ind); }
         };
         worker.execute();
     }
@@ -195,6 +207,33 @@ public class FiscalPanel extends JPanel {
         nota.setForeground(GalaxTheme.TEXTO_TERCIARIO);
         card.add(nota, BorderLayout.SOUTH);
         return card;
+    }
+
+    // ── Exportar ─────────────────────────────────────────────────────────────
+
+    private void exportar() {
+        String periodo = selector.periodo();
+        Doc doc = new Doc("Informes fiscales y financieros").meta("Período", periodo);
+        if (igvActual != null) {
+            BigDecimal saldo = igvActual.saldo();
+            doc.seccion("IGV del período")
+               .par("Débito fiscal (ventas)", Fmt.soles(igvActual.debitoFiscal))
+               .par("Crédito fiscal (compras)", Fmt.soles(igvActual.creditoFiscal))
+               .par(saldo.signum() >= 0 ? "IGV a pagar" : "Saldo a favor", Fmt.soles(saldo.abs()));
+        }
+        if (indActual != null) {
+            doc.seccion("Renta estimada")
+               .par("Resultado operativo", Fmt.soles(indActual.resultadoOperativo))
+               .par("Renta estimada", Fmt.soles(indActual.rentaEstimada))
+               .par("Utilidad neta", Fmt.soles(indActual.utilidadNeta))
+               .seccion("Balance simplificado e indicadores")
+               .par("Activo (inventario a costo)", Fmt.soles(indActual.activoInventario))
+               .par("Pasivo (cuentas por pagar)", Fmt.soles(indActual.pasivoCxP))
+               .par("Patrimonio", Fmt.soles(indActual.patrimonio()))
+               .par("ROI", indActual.roi() != null ? indActual.roi().setScale(1, RoundingMode.HALF_UP) + "%" : "—")
+               .par("ROE", indActual.roe() != null ? indActual.roe().setScale(1, RoundingMode.HALF_UP) + "%" : "—");
+        }
+        ExportadorErp.exportarDesde(this, "fiscal_" + periodo, doc);
     }
 
     // ── Helpers ────────────────────────────────────────────────────────────────

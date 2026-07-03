@@ -2,6 +2,8 @@ package galax.erp.vista;
 
 import galax.erp.controlador.FinanzasController;
 import galax.erp.controlador.FinanzasController.LineaLibro;
+import galax.erp.util.ExportadorErp;
+import galax.erp.util.ExportadorErp.Doc;
 import galax.erp.vista.componentes.Componentes;
 import galax.util.GalaxTheme;
 
@@ -59,9 +61,16 @@ public class LibrosContablesPanel extends JPanel {
         izq.add(titulo);
         izq.add(sub);
 
+        JPanel der = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        der.setOpaque(false);
         selector = new PeriodoSelector(this::refrescar);
+        JButton btnExportar = GalaxTheme.botonSecundario("Exportar");
+        btnExportar.addActionListener(e -> exportar());
+        der.add(selector);
+        der.add(btnExportar);
+
         barra.add(izq, BorderLayout.WEST);
-        barra.add(selector, BorderLayout.EAST);
+        barra.add(der, BorderLayout.EAST);
         return barra;
     }
 
@@ -153,5 +162,31 @@ public class LibrosContablesPanel extends JPanel {
         }
         lblTotal.setText(lineas.size() + " registro(s)  ·  Base " + Fmt.soles(base)
             + "  ·  IGV " + Fmt.soles(igv) + "  ·  Total " + Fmt.soles(total));
+    }
+
+    // ── Exportar ─────────────────────────────────────────────────────────────
+
+    private void exportar() {
+        String periodo = selector.periodo();
+        Doc doc = new Doc("Libros contables")
+            .meta("Período", periodo)
+            .seccion("Libro de ventas")
+            .tabla(new String[]{"Fecha", "Documento", "Cliente", "Base (S/)", "IGV (S/)", "Total (S/)"},
+                filasDe(modeloVentas))
+            .seccion("Libro de compras")
+            .tabla(new String[]{"Fecha", "Documento", "Proveedor (RUC)", "Base (S/)", "IGV (S/)", "Total (S/)"},
+                filasDe(modeloCompras));
+        ExportadorErp.exportarDesde(this, "libros_contables_" + periodo, doc);
+    }
+
+    private List<String[]> filasDe(DefaultTableModel modelo) {
+        List<String[]> out = new java.util.ArrayList<>();
+        for (int i = 0; i < modelo.getRowCount(); i++)
+            out.add(new String[]{
+                String.valueOf(modelo.getValueAt(i, 0)), String.valueOf(modelo.getValueAt(i, 1)),
+                String.valueOf(modelo.getValueAt(i, 2)), String.valueOf(modelo.getValueAt(i, 3)),
+                String.valueOf(modelo.getValueAt(i, 4)), String.valueOf(modelo.getValueAt(i, 5))
+            });
+        return out;
     }
 }
