@@ -212,6 +212,14 @@ public class RrhhController {
         } catch (Exception e) { return 0; }
     }
 
+    /** Resumen por estado del período: [{estado, cantidad}] (tarjeta "Asistencia del mes"). */
+    public static List<Object[]> resumenAsistenciaMes(String token, String periodo) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        try {
+            return BaseDAO.enTransaccion(conn -> asistenciaDAO.resumenPorEstado(conn, periodo));
+        } catch (Exception e) { return List.of(); }
+    }
+
     public static ResultadoRRHH registrarAsistencia(String token, int idEmpleado,
                                                      LocalDate fecha, String estado,
                                                      java.time.LocalTime horaEntrada,
@@ -339,6 +347,25 @@ public class RrhhController {
         } catch (Exception e) { return BigDecimal.ZERO; }
     }
 
+    /** Serie de costo de planilla (últimas N, ordenadas de más antigua a más reciente). */
+    public static List<Planilla> serieCostoPlanilla(String token, int cantidad) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        try {
+            List<Planilla> recientes = BaseDAO.enTransaccion(conn -> planillaDAO.listarRecientes(conn, cantidad));
+            List<Planilla> ordenada = new ArrayList<>(recientes);
+            java.util.Collections.reverse(ordenada);
+            return ordenada;
+        } catch (Exception e) { return List.of(); }
+    }
+
+    /** Costo de la última planilla por cargo (dona "Planilla por cargo" del dashboard). */
+    public static List<Object[]> planillaPorCargo(String token) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        try {
+            return BaseDAO.enTransaccion(conn -> planillaDAO.costoPorCargoUltima(conn));
+        } catch (Exception e) { return List.of(); }
+    }
+
     // =========================================================================
     //   RF-RH-04: Evaluación de desempeño
     // =========================================================================
@@ -369,6 +396,14 @@ public class RrhhController {
         try {
             return BaseDAO.enTransaccion(conn -> evaluacionDAO.contarPendientes(conn));
         } catch (Exception e) { return 0; }
+    }
+
+    /** Promedio de puntaje entre evaluaciones aprobadas (KPI "Evaluaciones de desempeño"). */
+    public static BigDecimal promedioEvaluaciones(String token) {
+        if (!GestorSesion.esValido(token)) return BigDecimal.ZERO;
+        try {
+            return BaseDAO.enTransaccion(conn -> evaluacionDAO.promedioPuntaje(conn));
+        } catch (Exception e) { return BigDecimal.ZERO; }
     }
 
     public static ResultadoRRHH registrarEvaluacion(String token,

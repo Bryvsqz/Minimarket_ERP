@@ -161,6 +161,17 @@ public class EvaluacionDAO extends BaseDAO {
         }
     }
 
+    /** Promedio de puntaje entre evaluaciones APROBADAS (para el KPI del dashboard). */
+    public BigDecimal promedioPuntaje(Connection conn) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT AVG(puntaje) FROM evaluacion WHERE estado='APROBADA'");
+             ResultSet rs = ps.executeQuery()) {
+            rs.next();
+            BigDecimal v = rs.getBigDecimal(1);
+            return v != null ? v.setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO;
+        }
+    }
+
     /** Detalles de criterios de una evaluación. */
     public List<DetalleEvaluacion> obtenerDetalles(Connection conn, int idEvaluacion) throws SQLException {
         String sql = "SELECT id_detalle_eval, id_evaluacion, criterio, puntaje " +

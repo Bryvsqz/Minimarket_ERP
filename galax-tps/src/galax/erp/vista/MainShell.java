@@ -40,6 +40,7 @@ public class MainShell extends JFrame {
     private InventarioModuloView inventarioView;
     private ComprasModuloView comprasView;
     private FinanzasModuloView finanzasView;
+    private RrhhModuloView rrhhView;
 
     public MainShell(String token, Usuario usuario) {
         this.token = token;
@@ -178,6 +179,7 @@ public class MainShell extends JFrame {
         if ("inventario".equals(clave) && inventarioView != null) inventarioView.irAPestana(pestana);
         if ("compras".equals(clave)    && comprasView    != null) comprasView.irAPestana(pestana);
         if ("finanzas".equals(clave)   && finanzasView   != null) finanzasView.irAPestana(pestana);
+        if ("rrhh".equals(clave)       && rrhhView       != null) rrhhView.irAPestana(pestana);
     }
 
     // ==================================================================
@@ -207,43 +209,10 @@ public class MainShell extends JFrame {
         finanzasView = new FinanzasModuloView(token, usuario, () -> seleccionar("dashboard"));
         contenido.add(finanzasView, "finanzas");
 
-        contenido.add(new DashboardModuloPanel("Recursos Humanos",
-            "Empleados, asistencia, planilla y evaluación de desempeño",
-            Componentes.filaKpis(
-                Componentes.kpiCard("Empleados activos", "—", "En planilla", Tono.NEUTRO),
-                Componentes.kpiCard("Costo de planilla", "—", "Del mes", Tono.NEUTRO),
-                Componentes.kpiCard("Asistencia", "—", "% del mes", Tono.EXITO),
-                Componentes.kpiCard("Evaluaciones pend.", "—", "Por revisar", Tono.ADVERTENCIA)),
-            "Costo de planilla",
-            new String[]{"Empleados", "Asistencia", "Planilla"}, accionesRRHH()), "rrhh");
-    }
-
-    /** Acciones rápidas del módulo RR. HH. (M5 operativo). */
-    private JComponent accionesRRHH() {
-        JPanel wrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        wrap.setOpaque(false);
-
-        if (usuario.esAdministrador()) {
-            JButton btnUsuarios = GalaxTheme.botonGhost("Usuarios");
-            btnUsuarios.addActionListener(e -> new UsuariosView(token).setVisible(true));
-            wrap.add(btnUsuarios);
-
-            JButton btnEmpleados = GalaxTheme.botonSecundario("Empleados");
-            btnEmpleados.addActionListener(e -> new RrhhView(token, "empleados").setVisible(true));
-            wrap.add(btnEmpleados);
-
-            JButton btnPlanilla = GalaxTheme.botonPrimario("Planilla");
-            btnPlanilla.addActionListener(e -> new RrhhView(token, "planilla").setVisible(true));
-            wrap.add(btnPlanilla);
-        }
-
-        if (usuario.esGerente()) {
-            JButton btnEval = GalaxTheme.botonPrimario("Aprobar evaluaciones");
-            btnEval.addActionListener(e -> new RrhhView(token, "evaluacion").setVisible(true));
-            wrap.add(btnEval);
-        }
-
-        return wrap;
+        // Recursos Humanos: vista de módulo con pestañas dentro de la shell (M5).
+        // Incluye Usuarios (solo Administrador) como pestaña propia.
+        rrhhView = new RrhhModuloView(token, usuario, () -> seleccionar("dashboard"));
+        contenido.add(rrhhView, "rrhh");
     }
 
     // ==================================================================

@@ -179,6 +179,21 @@ public class PlanillaDAO extends BaseDAO {
         }
     }
 
+    /** Costo de la última planilla agrupado por cargo (dona "Planilla por cargo" del dashboard). */
+    public List<Object[]> costoPorCargoUltima(Connection conn) throws SQLException {
+        String sql = "SELECT e.cargo, SUM(dp.neto) AS costo " +
+                     "FROM detalle_planilla dp " +
+                     "JOIN empleado e ON e.id_empleado = dp.id_empleado " +
+                     "WHERE dp.id_planilla = (SELECT id_planilla FROM planilla ORDER BY periodo DESC LIMIT 1) " +
+                     "GROUP BY e.cargo ORDER BY costo DESC";
+        try (PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            List<Object[]> lista = new ArrayList<>();
+            while (rs.next()) lista.add(new Object[]{rs.getString("cargo"), rs.getBigDecimal("costo")});
+            return lista;
+        }
+    }
+
     private Planilla mapearPlanilla(ResultSet rs) throws SQLException {
         Planilla p = new Planilla();
         p.setId(rs.getInt("id_planilla"));
