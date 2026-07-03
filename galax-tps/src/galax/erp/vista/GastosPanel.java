@@ -4,6 +4,7 @@ import galax.erp.controlador.FinanzasController;
 import galax.erp.controlador.FinanzasController.ResultadoFinanzas;
 import galax.erp.dominio.Gasto;
 import galax.erp.vista.componentes.Componentes;
+import galax.erp.vista.componentes.ToggleSegmentado;
 import galax.util.GalaxTheme;
 
 import javax.swing.*;
@@ -188,9 +189,9 @@ public class GastosPanel extends JPanel {
         gbc.gridx = 0; gbc.gridy = 0; gbc.gridwidth = 2;
         form.add(etiqueta("Categoría *"), gbc);
         gbc.gridy = 1;
-        JComboBox<String> comboCat = new JComboBox<>(Gasto.CATEGORIAS);
-        comboCat.setFont(GalaxTheme.FUENTE_BODY);
-        form.add(comboCat, gbc);
+        // Toggle segmentado (espejo del mockup: Alquiler | Servicios | Personal | Otros)
+        ToggleSegmentado toggleCat = new ToggleSegmentado("Alquiler", "Servicios", "Personal", "Otros");
+        form.add(toggleCat, gbc);
 
         gbc.gridy = 2; gbc.gridwidth = 1;
         form.add(etiqueta("Monto (S/) *"), gbc);
@@ -199,19 +200,38 @@ public class GastosPanel extends JPanel {
 
         gbc.gridy = 3; gbc.gridx = 0;
         JTextField txtMonto = crearCampo();
+        JLabel hintMonto = new JLabel(" ");
+        hintMonto.setFont(GalaxTheme.FUENTE_CAPTION);
+        hintMonto.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
+        txtMonto.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            void validar() {
+                String s = txtMonto.getText().trim().replace(",", ".");
+                boolean valido = false;
+                try { valido = new BigDecimal(s).signum() > 0; } catch (Exception ignored) {}
+                hintMonto.setText(s.isEmpty() ? " " : (valido ? " " : "Debe ser mayor que cero."));
+                hintMonto.setForeground(valido || s.isEmpty() ? GalaxTheme.TEXTO_SECUNDARIO : GalaxTheme.ACCION_PRIMARIA);
+            }
+            public void insertUpdate(javax.swing.event.DocumentEvent e)  { validar(); }
+            public void removeUpdate(javax.swing.event.DocumentEvent e)  { validar(); }
+            public void changedUpdate(javax.swing.event.DocumentEvent e) { validar(); }
+        });
         form.add(txtMonto, gbc);
         gbc.gridx = 1;
         JTextField txtFecha = crearCampo();
         txtFecha.setText(LocalDate.now().format(FMT_FECHA));
         form.add(txtFecha, gbc);
 
-        gbc.gridy = 4; gbc.gridx = 0; gbc.gridwidth = 2;
+        gbc.gridy = 4; gbc.gridx = 0;
+        form.add(hintMonto, gbc);
+
+        gbc.gridy = 5; gbc.gridx = 0; gbc.gridwidth = 2;
         form.add(etiqueta("Descripción (opcional)"), gbc);
-        gbc.gridy = 5;
+        gbc.gridy = 6;
         JTextField txtDesc = crearCampo();
+        txtDesc.putClientProperty("JTextField.placeholderText", "Recibo de luz · junio");
         form.add(txtDesc, gbc);
 
-        gbc.gridy = 6;
+        gbc.gridy = 7;
         JPanel aviso = new JPanel(new BorderLayout(8, 0));
         aviso.setBackground(new Color(232, 241, 248));
         aviso.setBorder(BorderFactory.createCompoundBorder(
@@ -234,10 +254,11 @@ public class GastosPanel extends JPanel {
         btnCancel.addActionListener(e -> dlg.dispose());
         btnGuardar.addActionListener(e -> {
             try {
-                String cat    = (String) comboCat.getSelectedItem();
+                String cat    = Gasto.CATEGORIAS[indiceDeToggle(toggleCat)];
                 String montoS = txtMonto.getText().trim().replace(",", ".");
                 if (montoS.isEmpty()) { mostrarError(dlg, "Ingrese el monto."); return; }
                 BigDecimal monto = new BigDecimal(montoS);
+                if (monto.signum() <= 0) { mostrarError(dlg, "El monto debe ser mayor que cero."); return; }
                 LocalDate fecha  = LocalDate.parse(txtFecha.getText().trim(), FMT_FECHA);
                 String desc = txtDesc.getText().trim();
 
@@ -266,6 +287,16 @@ public class GastosPanel extends JPanel {
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
+
+    /** Índice en Gasto.CATEGORIAS ("Alquiler"→0 ... "Otros"→3) según el toggle elegido. */
+    private static int indiceDeToggle(ToggleSegmentado toggle) {
+        switch (toggle.getSeleccion()) {
+            case "Servicios": return 1;
+            case "Personal":  return 2;
+            case "Otros":     return 3;
+            default:          return 0; // "Alquiler"
+        }
+    }
 
     private static JTextField crearCampo() {
         JTextField tf = new JTextField();

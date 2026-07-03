@@ -141,6 +141,14 @@ public class FinanzasController {
         } catch (Exception e) { return null; }
     }
 
+    /** Detalle por producto de una categoría (fila expandida de "Margen por categoría"). */
+    public static List<Object[]> margenPorProducto(String token, String periodo, String categoria) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        try {
+            return BaseDAO.enTransaccion(conn -> finDAO.margenPorProducto(conn, periodo, categoria));
+        } catch (Exception e) { return List.of(); }
+    }
+
     // ── RF-FIN-02: Gastos operativos ─────────────────────────────────────────
 
     public static List<Gasto> listarGastos(String token, String periodo) {

@@ -10,9 +10,12 @@ import galax.util.GalaxTheme;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
-import javax.swing.border.MatteBorder;
+import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
+import javax.swing.table.TableCellRenderer;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
@@ -29,6 +32,14 @@ import java.util.Map;
  */
 public class PresupuestoPanel extends JPanel {
 
+    private static final int COL_AVANCE = 4;
+    private static final int COL_ESTADO = 5;
+    private static final Color BARRA_FONDO = new Color(0xF1, 0xF2, 0xF4);
+    private static final Color EXCEDIDO_BG = new Color(0xFB, 0xED, 0xED);
+    private static final Color POR_SUPERAR_BG = new Color(0xFB, 0xF1, 0xDF);
+    private static final Color POR_SUPERAR_FG = new Color(0x9A, 0x6A, 0x1B);
+    private static final Color EN_META_BG = new Color(0xF1, 0xF2, 0xF4);
+
     private final String token;
     private final boolean esGerente;
 
@@ -36,6 +47,8 @@ public class PresupuestoPanel extends JPanel {
     private JPanel panelAlerta;
     private JLabel lblAlertaTexto;
     private PeriodoSelector selector;
+    /** Líneas vigentes (sin la fila Total), alineadas 1:1 con las filas de la tabla. */
+    private List<LineaPresupuesto> lineasActuales = List.of();
 
     public PresupuestoPanel(String token) {
         this.token     = token;
@@ -92,22 +105,85 @@ public class PresupuestoPanel extends JPanel {
 
     private JComponent construirTabla() {
         modeloPresupuesto = new DefaultTableModel(
-            new String[]{"Categoría", "Presupuestado (S/)", "Ejecutado (S/)", "Desviación (S/)", "% Avance", "Estado"}, 0) {
+            new String[]{"Categoría", "Presup.", "Ejecutado", "Desv.", "Avance", "Estado"}, 0) {
             @Override public boolean isCellEditable(int r, int c) { return false; }
         };
         JTable tabla = new JTable(modeloPresupuesto);
         Componentes.estilizarTabla(tabla);
-        int[] anchos = {140, 140, 140, 130, 90, 110};
+        int[] anchos = {140, 110, 110, 90, 100, 110};
         for (int i = 0; i < anchos.length; i++)
             tabla.getColumnModel().getColumn(i).setPreferredWidth(anchos[i]);
-        for (int i = 1; i <= 4; i++) {
-            javax.swing.table.DefaultTableCellRenderer der = new javax.swing.table.DefaultTableCellRenderer();
+        for (int i = 1; i <= 3; i++) {
+            DefaultTableCellRenderer der = new DefaultTableCellRenderer() {
+                @Override public Component getTableCellRendererComponent(JTable t, Object v,
+                        boolean sel, boolean foc, int fila, int col) {
+                    Component c = super.getTableCellRendererComponent(t, v, sel, foc, fila, col);
+                    c.setFont(fila >= lineasActuales.size() ? GalaxTheme.FUENTE_BODY_BOLD : GalaxTheme.FUENTE_BODY);
+                    return c;
+                }
+            };
             der.setHorizontalAlignment(SwingConstants.RIGHT);
             tabla.getColumnModel().getColumn(i).setCellRenderer(der);
         }
+        tabla.getColumnModel().getColumn(0).setCellRenderer(new DefaultTableCellRenderer() {
+            @Override public Component getTableCellRendererComponent(JTable t, Object v,
+                    boolean sel, boolean foc, int fila, int col) {
+                Component c = super.getTableCellRendererComponent(t, v, sel, foc, fila, col);
+                c.setFont(fila >= lineasActuales.size() ? GalaxTheme.FUENTE_BODY_BOLD : GalaxTheme.FUENTE_BODY);
+                return c;
+            }
+        });
+        tabla.getColumnModel().getColumn(COL_AVANCE).setCellRenderer(new AvanceRenderer());
+        tabla.getColumnModel().getColumn(COL_ESTADO).setCellRenderer(new EstadoRenderer());
+
         JScrollPane sp = new JScrollPane(tabla);
         sp.setBorder(BorderFactory.createLineBorder(GalaxTheme.BORDE, 1, true));
         return sp;
+    }
+
+    /** Barra de progreso pintada (6 px, fondo #F1F2F4, relleno burdeos), como el mockup. */
+    private class AvanceRenderer implements TableCellRenderer {
+        @Override public Component getTableCellRendererComponent(JTable t, Object v,
+                boolean sel, boolean foc, int fila, int col) {
+            if (fila >= lineasActuales.size()) {
+                // Fila Total: solo texto "NN%"
+                JLabel l = new JLabel(String.valueOf(v), SwingConstants.RIGHT);
+                l.setFont(GalaxTheme.FUENTE_CAPTION);
+                l.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
+                l.setOpaque(true);
+                l.setBackground(sel ? t.getSelectionBackground() : t.getBackground());
+                return l;
+            }
+            int pct = lineasActuales.get(fila).pctAvance();
+            JPanel wrap = new JPanel(new BorderLayout());
+            wrap.setBackground(sel ? t.getSelectionBackground() : t.getBackground());
+            wrap.setBorder(new EmptyBorder(0, 8, 0, 8));
+            JComponent barra = Componentes.barra(pct, GalaxTheme.ACCION_PRIMARIA);
+            barra.setPreferredSize(new Dimension(10, 6));
+            JPanel centrado = new JPanel(new GridBagLayout());
+            centrado.setOpaque(false);
+            centrado.add(barra);
+            wrap.add(centrado, BorderLayout.CENTER);
+            return wrap;
+        }
+    }
+
+    /** Badge de estado con la paleta exacta del mockup. */
+    private class EstadoRenderer implements TableCellRenderer {
+        @Override public Component getTableCellRendererComponent(JTable t, Object v,
+                boolean sel, boolean foc, int fila, int col) {
+            JPanel wrap = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 6));
+            wrap.setBackground(sel ? t.getSelectionBackground() : t.getBackground());
+            if (fila < lineasActuales.size()) {
+                String estado = lineasActuales.get(fila).estado();
+                Color bg, fg;
+                if ("Excedido".equals(estado))        { bg = EXCEDIDO_BG;    fg = GalaxTheme.ACCION_PRIMARIA; }
+                else if ("Por superar".equals(estado)) { bg = POR_SUPERAR_BG; fg = POR_SUPERAR_FG; }
+                else                                    { bg = EN_META_BG;     fg = GalaxTheme.TEXTO_SECUNDARIO; }
+                wrap.add(Componentes.pill(estado, fg, bg));
+            }
+            return wrap;
+        }
     }
 
     // ── Datos ────────────────────────────────────────────────────────────────
@@ -125,23 +201,43 @@ public class PresupuestoPanel extends JPanel {
     }
 
     private void pintar(List<LineaPresupuesto> lineas) {
+        lineasActuales = lineas;
         modeloPresupuesto.setRowCount(0);
         List<String> alertas = new ArrayList<>();
+        BigDecimal totalPresup = BigDecimal.ZERO, totalEjec = BigDecimal.ZERO;
         for (LineaPresupuesto l : lineas) {
             BigDecimal desv = l.desviacion();
-            String desStr = (desv.signum() >= 0 ? "+" : "") + Fmt.dec(desv);
+            String desStr = (desv.signum() >= 0 ? "+" : "−") + Fmt.entero(desv.abs().longValue());
             modeloPresupuesto.addRow(new Object[]{
                 l.categoria,
-                Fmt.dec(l.presupuestado),
-                Fmt.dec(l.ejecutado),
+                Fmt.entero(l.presupuestado.longValue()),
+                Fmt.entero(l.ejecutado.longValue()),
                 desStr,
                 l.pctAvance() + "%",
                 l.estado()
             });
+            totalPresup = totalPresup.add(l.presupuestado);
+            totalEjec   = totalEjec.add(l.ejecutado);
             if ("Excedido".equals(l.estado()))
                 alertas.add(l.categoria + " superó su presupuesto (+" + desv.abs().toPlainString() + ")");
             else if ("Por superar".equals(l.estado()))
                 alertas.add(l.categoria + " está por superar su presupuesto (" + l.pctAvance() + "%)");
+        }
+
+        // Fila Total (tfoot del mockup): suma de presupuestado/ejecutado + % global.
+        if (!lineas.isEmpty()) {
+            BigDecimal desvTotal = totalEjec.subtract(totalPresup);
+            int pctTotal = totalPresup.signum() == 0 ? 0
+                : totalEjec.multiply(BigDecimal.valueOf(100))
+                    .divide(totalPresup, 0, RoundingMode.HALF_UP).intValue();
+            modeloPresupuesto.addRow(new Object[]{
+                "Total",
+                Fmt.entero(totalPresup.longValue()),
+                Fmt.entero(totalEjec.longValue()),
+                (desvTotal.signum() >= 0 ? "+" : "−") + Fmt.entero(desvTotal.abs().longValue()),
+                pctTotal + "%",
+                ""
+            });
         }
 
         if (!alertas.isEmpty()) {
@@ -158,63 +254,87 @@ public class PresupuestoPanel extends JPanel {
         String periodo = selector.periodo();
         Window owner = SwingUtilities.getWindowAncestor(this);
 
-        JDialog dlg = new JDialog(owner, "Definir presupuesto — " + periodo,
-            Dialog.ModalityType.APPLICATION_MODAL);
-        dlg.setSize(480, 400);
+        JDialog dlg = new JDialog(owner, "Definir presupuesto", Dialog.ModalityType.APPLICATION_MODAL);
+        dlg.setSize(420, 470);
+        dlg.setResizable(false);
         dlg.setLocationRelativeTo(owner);
         dlg.getContentPane().setBackground(GalaxTheme.FONDO_PANEL);
         dlg.setLayout(new BorderLayout());
 
-        JPanel acento = new JPanel();
-        acento.setBackground(GalaxTheme.ACCION_PRIMARIA);
-        acento.setPreferredSize(new Dimension(0, 4));
-        dlg.add(acento, BorderLayout.NORTH);
+        // Cabecera: franja burdeos + título + cerrar (mismo patrón que los demás diálogos).
+        JPanel norte = new JPanel();
+        norte.setLayout(new BoxLayout(norte, BoxLayout.Y_AXIS));
+        norte.setBackground(GalaxTheme.FONDO_PANEL);
+        JPanel franja = new JPanel();
+        franja.setBackground(GalaxTheme.ACCION_PRIMARIA);
+        franja.setMaximumSize(new Dimension(Integer.MAX_VALUE, 4));
+        franja.setPreferredSize(new Dimension(10, 4));
+        norte.add(franja);
+        JPanel head = new JPanel(new BorderLayout());
+        head.setBackground(GalaxTheme.FONDO_PANEL);
+        head.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createMatteBorder(0, 0, 1, 0, GalaxTheme.BORDE),
+            new EmptyBorder(11, 18, 11, 18)));
+        JLabel titulo = new JLabel("Definir presupuesto");
+        titulo.setFont(new Font("Segoe UI", Font.PLAIN, 15));
+        titulo.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
+        head.add(titulo, BorderLayout.WEST);
+        JLabel cerrar = new JLabel("✕");
+        cerrar.setFont(GalaxTheme.FUENTE_BODY);
+        cerrar.setForeground(GalaxTheme.TEXTO_TERCIARIO);
+        cerrar.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        cerrar.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) { dlg.dispose(); }
+        });
+        head.add(cerrar, BorderLayout.EAST);
+        norte.add(head);
+        dlg.add(norte, BorderLayout.NORTH);
 
-        JPanel form = new JPanel(new GridBagLayout());
-        form.setBackground(GalaxTheme.FONDO_PANEL);
-        form.setBorder(new EmptyBorder(14, 18, 10, 18));
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.insets = new Insets(4, 4, 4, 4);
-        gbc.weightx = 1;
+        // Cuerpo: una fila etiqueta+campo por categoría de gasto.
+        JPanel cuerpo = new JPanel();
+        cuerpo.setLayout(new BoxLayout(cuerpo, BoxLayout.Y_AXIS));
+        cuerpo.setBackground(GalaxTheme.FONDO_PANEL);
+        cuerpo.setBorder(new EmptyBorder(13, 18, 8, 18));
 
-        // Presupuestos existentes del período como valores iniciales
+        JLabel sub = new JLabel("Monto presupuestado por categoría · " + periodo);
+        sub.setFont(GalaxTheme.FUENTE_CAPTION);
+        sub.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
+        sub.setAlignmentX(Component.LEFT_ALIGNMENT);
+        cuerpo.add(sub);
+        cuerpo.add(Box.createRigidArea(new Dimension(0, 11)));
+
         List<LineaPresupuesto> existentes = FinanzasController.obtenerPresupuesto(token, periodo);
         Map<String, BigDecimal> mapPres = new HashMap<>();
         for (LineaPresupuesto l : existentes) mapPres.put(l.categoria, l.presupuestado);
 
         JTextField[] campos = new JTextField[Gasto.CATEGORIAS.length];
-        gbc.gridx = 0; gbc.gridy = 0; gbc.gridwidth = 2;
-        JLabel titForm = new JLabel("Monto presupuestado por categoría (S/) — " + periodo);
-        titForm.setFont(GalaxTheme.FUENTE_BODY_BOLD);
-        form.add(titForm, gbc);
-
         for (int i = 0; i < Gasto.CATEGORIAS.length; i++) {
             String cat = Gasto.CATEGORIAS[i];
-            gbc.gridy = i * 2 + 1; gbc.gridwidth = 1; gbc.gridx = 0;
-            JLabel lbl = new JLabel(cat);
+            JLabel lbl = new JLabel(capitalizar(cat) + " (S/)");
             lbl.setFont(GalaxTheme.FUENTE_CAPTION);
-            lbl.setForeground(new Color(73, 80, 87));
-            form.add(lbl, gbc);
-            gbc.gridy = i * 2 + 2;
+            lbl.setForeground(GalaxTheme.ACCION_SECUNDARIA);
+            lbl.setAlignmentX(Component.LEFT_ALIGNMENT);
+            cuerpo.add(lbl);
+            cuerpo.add(Box.createRigidArea(new Dimension(0, 4)));
+
             JTextField tf = new JTextField();
             GalaxTheme.estilizarCampo(tf);
             BigDecimal val = mapPres.getOrDefault(cat, BigDecimal.ZERO);
             tf.setText(val.signum() > 0 ? val.setScale(2, RoundingMode.HALF_UP).toPlainString() : "");
-            tf.setToolTipText("Monto presupuestado para " + cat);
-            form.add(tf, gbc);
+            tf.setAlignmentX(Component.LEFT_ALIGNMENT);
+            tf.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
+            cuerpo.add(tf);
+            cuerpo.add(Box.createRigidArea(new Dimension(0, 11)));
             campos[i] = tf;
         }
+        cuerpo.add(Box.createVerticalGlue());
+        dlg.add(cuerpo, BorderLayout.CENTER);
 
-        JScrollPane spForm = new JScrollPane(form);
-        spForm.setBorder(null);
-        dlg.add(spForm, BorderLayout.CENTER);
-
-        JPanel botones = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 10));
+        JPanel botones = new JPanel(new FlowLayout(FlowLayout.RIGHT, 9, 12));
         botones.setBackground(GalaxTheme.FONDO_PRINCIPAL);
-        botones.setBorder(new MatteBorder(1, 0, 0, 0, GalaxTheme.BORDE));
-        JButton btnCancel = GalaxTheme.botonSecundario("Cancelar");
-        JButton btnGuardar = GalaxTheme.botonPrimario("Guardar presupuesto");
+        botones.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, GalaxTheme.BORDE));
+        JButton btnCancel = GalaxTheme.botonGhost("Cancelar");
+        JButton btnGuardar = GalaxTheme.botonPrimario("Guardar");
 
         btnCancel.addActionListener(e -> dlg.dispose());
         btnGuardar.addActionListener(e -> {
@@ -232,7 +352,7 @@ public class PresupuestoPanel extends JPanel {
                         break;
                     }
                 } catch (NumberFormatException ex) {
-                    JOptionPane.showMessageDialog(dlg, "Monto inválido en " + Gasto.CATEGORIAS[i] + ".",
+                    JOptionPane.showMessageDialog(dlg, "Monto inválido en " + capitalizar(Gasto.CATEGORIAS[i]) + ".",
                         "Error", JOptionPane.ERROR_MESSAGE);
                     hayError = true;
                     break;
@@ -240,8 +360,6 @@ public class PresupuestoPanel extends JPanel {
             }
             if (!hayError) {
                 dlg.dispose();
-                JOptionPane.showMessageDialog(this, "Presupuesto actualizado correctamente.",
-                    "Presupuesto guardado", JOptionPane.INFORMATION_MESSAGE);
                 refrescar(periodo);
             }
         });
@@ -250,5 +368,9 @@ public class PresupuestoPanel extends JPanel {
         botones.add(btnGuardar);
         dlg.add(botones, BorderLayout.SOUTH);
         dlg.setVisible(true);
+    }
+
+    private static String capitalizar(String s) {
+        return s.isEmpty() ? s : s.charAt(0) + s.substring(1).toLowerCase();
     }
 }

@@ -47,6 +47,33 @@ public class FinanzasDAO extends BaseDAO {
         }
     }
 
+    /** Detalle por producto de una categoría (fila expandida de "Margen por categoría"). */
+    public List<Object[]> margenPorProducto(Connection conn, String periodo, String categoria) throws SQLException {
+        String sql = "SELECT producto, " +
+                     "  COALESCE(SUM(venta_neta), 0)    AS venta_neta, " +
+                     "  COALESCE(SUM(costo), 0)         AS costo, " +
+                     "  COALESCE(SUM(margen_bruto), 0)  AS margen_bruto " +
+                     "FROM vw_margen_item " +
+                     "WHERE TO_CHAR(fecha_hora, 'YYYY-MM') = ? AND categoria = ? " +
+                     "GROUP BY producto " +
+                     "ORDER BY venta_neta DESC";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, periodo);
+            ps.setString(2, categoria);
+            try (ResultSet rs = ps.executeQuery()) {
+                List<Object[]> lista = new ArrayList<>();
+                while (rs.next())
+                    lista.add(new Object[]{
+                        rs.getString("producto"),
+                        rs.getBigDecimal("venta_neta"),
+                        rs.getBigDecimal("costo"),
+                        rs.getBigDecimal("margen_bruto")
+                    });
+                return lista;
+            }
+        }
+    }
+
     /**
      * Totales globales del período: [venta_neta_total, costo_total, margen_bruto_total].
      */
