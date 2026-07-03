@@ -167,9 +167,10 @@ public class RecepcionPanel extends JPanel {
             return;
         }
         OrdenCompra oc = recibibles.get(fila);
+        Proveedor prov = proveedores.stream()
+            .filter(p -> p.getId() == oc.getIdProveedor()).findFirst().orElse(null);
         Window owner = SwingUtilities.getWindowAncestor(this);
-        RecepcionMercaderiaDialog dlg = new RecepcionMercaderiaDialog(
-            owner, token, oc, nombreProveedor(oc.getIdProveedor()));
+        RecepcionMercaderiaDialog dlg = new RecepcionMercaderiaDialog(owner, token, oc, prov);
         dlg.setVisible(true);
         if (dlg.fueRegistrado()) cargar();
     }

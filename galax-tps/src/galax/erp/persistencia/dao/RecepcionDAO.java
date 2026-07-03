@@ -43,12 +43,16 @@ public class RecepcionDAO extends BaseDAO {
     }
 
     public int crear(Connection conn, Recepcion r) throws SQLException {
-        String sql = "INSERT INTO recepcion (id_orden, id_usuario, observacion) " +
-                     "VALUES (?,?,?) RETURNING id_recepcion";
+        // COALESCE: respeta una fecha de recepción retroactiva fijada por la vista;
+        // si viene null, la asigna la BD (DEFAULT now()).
+        String sql = "INSERT INTO recepcion (id_orden, fecha_hora, id_usuario, observacion) " +
+                     "VALUES (?, COALESCE(?, now()), ?, ?) RETURNING id_recepcion";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, r.getIdOrden());
-            ps.setInt(2, r.getIdUsuario());
-            setStringOrNull(ps, 3, r.getObservacion());
+            if (r.getFechaHora() != null) ps.setTimestamp(2, Timestamp.valueOf(r.getFechaHora()));
+            else ps.setNull(2, Types.TIMESTAMP);
+            ps.setInt(3, r.getIdUsuario());
+            setStringOrNull(ps, 4, r.getObservacion());
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
                 int id = rs.getInt(1);

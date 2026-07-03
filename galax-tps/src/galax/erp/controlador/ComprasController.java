@@ -455,7 +455,7 @@ public class ComprasController {
      */
     public static ResultadoCompras registrarRecepcion(String token, int idOrden,
             String observacion, List<LineaRecepcion> lineas,
-            LocalDate fechaVencimientoCxP) {
+            LocalDate fechaVencimientoCxP, java.time.LocalDateTime fechaRecepcion) {
 
         if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR) &&
             !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
@@ -477,10 +477,11 @@ public class ComprasController {
                     return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
                         "La orden debe estar en estado APROBADA, ENVIADA o RECIBIDA_PARCIAL.");
 
-                // 1. Cabecera recepción
+                // 1. Cabecera recepción (fecha retroactiva opcional; null = now())
                 Recepcion rec = new Recepcion();
                 rec.setIdOrden(idOrden);
                 rec.setIdUsuario(usuario.getId());
+                rec.setFechaHora(fechaRecepcion);
                 if (observacion != null && !observacion.isBlank())
                     rec.setObservacion(observacion.trim());
                 recDAO.crear(conn, rec);
