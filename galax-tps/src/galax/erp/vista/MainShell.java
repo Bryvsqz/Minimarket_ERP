@@ -187,7 +187,7 @@ public class MainShell extends JFrame {
     // ==================================================================
 
     private void registrarPaneles() {
-        contenido.add(new DashboardGeneralPanel(usuario), "dashboard");
+        contenido.add(new DashboardGeneralPanel(token, usuario, this::navegar), "dashboard");
 
         // Ventas / CRM: vista de módulo con pestañas dentro de la shell (M1).
         ventasView = new VentasModuloView(token, usuario, () -> seleccionar("dashboard"));

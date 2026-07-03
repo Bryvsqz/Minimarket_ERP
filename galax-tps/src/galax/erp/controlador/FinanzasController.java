@@ -141,6 +141,21 @@ public class FinanzasController {
         } catch (Exception e) { return null; }
     }
 
+    /** Caja del día (efectivo + digital), para el KPI del dashboard del Gerente. */
+    public static BigDecimal[] cajaDelDia(String token) {
+        if (!GestorSesion.esValido(token)) return new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO};
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                BigDecimal efectivo = BigDecimal.ZERO, digital = BigDecimal.ZERO;
+                for (Object[] fila : finDAO.ingresosPorMetodoDia(conn, LocalDate.now())) {
+                    if ("EFECTIVO".equals(fila[0])) efectivo = (BigDecimal) fila[1];
+                    else digital = (BigDecimal) fila[1];
+                }
+                return new BigDecimal[]{efectivo, digital};
+            });
+        } catch (Exception e) { return new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO}; }
+    }
+
     /** Detalle por producto de una categoría (fila expandida de "Margen por categoría"). */
     public static List<Object[]> margenPorProducto(String token, String periodo, String categoria) {
         if (!GestorSesion.esValido(token)) return List.of();

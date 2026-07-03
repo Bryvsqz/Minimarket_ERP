@@ -105,6 +105,15 @@ public class ComprasConsultaController {
         }
     }
 
+    /** Monto total (S/) de las órdenes pendientes de aprobación (KPI "Por aprobar" del Gerente). */
+    public static BigDecimal montoOcPorAprobar(String token) {
+        if (!GestorSesion.esValido(token)) return BigDecimal.ZERO;
+        List<galax.erp.dominio.OrdenCompra> pendientes = ComprasController.listarOrdenesPendientesAprobacion(token);
+        BigDecimal total = BigDecimal.ZERO;
+        for (galax.erp.dominio.OrdenCompra oc : pendientes) total = total.add(oc.getTotal());
+        return total;
+    }
+
     private static ResumenCompras vacioResumen() {
         return new ResumenCompras(BigDecimal.ZERO, 0, 0, BigDecimal.ZERO,
             new LinkedHashMap<>(), new ArrayList<>(), new ArrayList<>());

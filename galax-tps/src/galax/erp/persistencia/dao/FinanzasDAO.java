@@ -126,6 +126,29 @@ public class FinanzasDAO extends BaseDAO {
     }
 
     /**
+     * Ingresos por ventas de UN DÍA, desglosados por método (EFECTIVO/DIGITAL).
+     * Para el KPI "Caja del día" del dashboard del Gerente.
+     */
+    public List<Object[]> ingresosPorMetodoDia(Connection conn, java.time.LocalDate fecha) throws SQLException {
+        String sql = "SELECT " +
+                     "  CASE WHEN metodo_pago = 'EFECTIVO' THEN 'EFECTIVO' ELSE 'DIGITAL' END AS metodo, " +
+                     "  COALESCE(SUM(total), 0) AS total " +
+                     "FROM venta " +
+                     "WHERE estado = 'COBRADA' AND fecha_hora::date = ? " +
+                     "GROUP BY metodo " +
+                     "ORDER BY metodo";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setDate(1, java.sql.Date.valueOf(fecha));
+            try (ResultSet rs = ps.executeQuery()) {
+                List<Object[]> lista = new ArrayList<>();
+                while (rs.next())
+                    lista.add(new Object[]{rs.getString("metodo"), rs.getBigDecimal("total")});
+                return lista;
+            }
+        }
+    }
+
+    /**
      * Egresos por pagos de cuentas por pagar del período.
      * Devuelve filas: [metodo(String), total(BigDecimal)]
      */
