@@ -25,8 +25,10 @@ public class PagoDAO extends BaseDAO {
     }
 
     public int crear(Connection conn, Pago p) throws SQLException {
+        // COALESCE: respeta una fecha de pago fijada por la vista; si viene null,
+        // la asigna la BD (DEFAULT CURRENT_DATE).
         String sql = "INSERT INTO pago (id_cxp, monto, metodo, fecha, id_usuario) " +
-                     "VALUES (?,?,?,?,?) RETURNING id_pago";
+                     "VALUES (?,?,?,COALESCE(?, CURRENT_DATE),?) RETURNING id_pago";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, p.getIdCxp());
             setDecimal(ps, 2, p.getMonto());

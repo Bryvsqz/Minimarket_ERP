@@ -586,7 +586,7 @@ public class ComprasController {
      *   2. Descuenta el saldo y recalcula el estado de 'cuenta_por_pagar'.
      */
     public static ResultadoCompras registrarPago(String token, int idCxp,
-            BigDecimal monto, String metodo) {
+            BigDecimal monto, String metodo, LocalDate fecha) {
 
         if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR) &&
             !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
@@ -598,6 +598,9 @@ public class ComprasController {
         if (metodo == null || metodo.isBlank())
             return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
                 "Seleccione un método de pago.");
+        if (fecha != null && fecha.isAfter(LocalDate.now()))
+            return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                "La fecha del pago no puede ser futura.");
         try {
             Usuario usuario = GestorSesion.getUsuario(token);
             return BaseDAO.enTransaccion(conn -> {
@@ -616,11 +619,16 @@ public class ComprasController {
                 pago.setIdCxp(idCxp);
                 pago.setMonto(monto);
                 pago.setMetodo(metodo.toUpperCase().trim());
+                pago.setFecha(fecha);
                 pago.setIdUsuario(usuario.getId());
                 pagoDAO.crear(conn, pago);
                 cxpDAO.registrarPago(conn, idCxp, monto);
 
-                return ResultadoCompras.ok("Pago de S/ " + monto.setScale(2) + " registrado.");
+                BigDecimal nuevoSaldo = cxp.getSaldo().subtract(monto);
+                String msg = "Pago de S/ " + monto.setScale(2) + " registrado. Saldo S/ "
+                    + cxp.getSaldo().setScale(2) + " → S/ " + nuevoSaldo.setScale(2)
+                    + (nuevoSaldo.signum() == 0 ? " (cuenta Pagada)." : " (cuenta Parcial).");
+                return ResultadoCompras.ok(msg);
             });
         } catch (Exception e) {
             return ResultadoCompras.error(ResultadoCompras.Estado.ERROR_SISTEMA,

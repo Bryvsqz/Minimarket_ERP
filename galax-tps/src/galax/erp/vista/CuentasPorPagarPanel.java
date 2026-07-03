@@ -2,109 +2,129 @@ package galax.erp.vista;
 
 import galax.erp.controlador.ComprasController;
 import galax.erp.dominio.CuentaPorPagar;
-import galax.erp.dominio.Pago;
+import galax.erp.dominio.OrdenCompra;
+import galax.erp.dominio.Proveedor;
 import galax.erp.vista.componentes.Componentes;
 import galax.util.GalaxTheme;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
+import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
+import javax.swing.table.TableCellRenderer;
 import java.awt.*;
+import java.awt.event.HierarchyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 /**
  * CuentasPorPagarPanel — pestaña "Cuentas por pagar" del módulo Compras
- * (Could RF-COM-04), espejo de galax_cuentas_pagar_lista.html. Panel in-shell:
- * reemplaza al antiguo JFrame CuentasPorPagarView. Admin y Gerente registran
- * pagos totales o parciales (diálogo modal {@link PagoCxPDialog}); cada pago
- * descuenta el saldo y recalcula el estado (PENDIENTE / PARCIAL / PAGADA).
+ * (Could RF-COM-04), espejo 1:1 de galax_cuentas_pagar_lista.html: 3 KPIs (Total
+ * adeudado, Por vencer ≤7d, Vencido) + tabla Proveedor · OC · Vence · Monto ·
+ * Saldo · Estado (badges). Sin botonera: como indica el mockup, un clic sobre
+ * una cuenta pendiente o parcial abre el registro de pago.
  */
 public class CuentasPorPagarPanel extends JPanel {
 
     private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
-    private static final int COL_ESTADO = 6;
+    private static final int COL_VENCE  = 2;
+    private static final int COL_ESTADO = 5;
+
+    private static final Color ROJO_BG  = new Color(0xF8, 0xE6, 0xE6);
+    private static final Color ROJO_BD  = new Color(0xE8, 0xC4, 0xC4);
+    private static final Color BADGE_VENCIDO_BG  = new Color(0xFB, 0xED, 0xED);
+    private static final Color BADGE_PARCIAL_BG  = new Color(0xFB, 0xF1, 0xDF);
+    private static final Color BADGE_PARCIAL_FG  = new Color(0x9A, 0x6A, 0x1B);
+    private static final Color BADGE_PAGADA_BG   = new Color(0xE8, 0xF3, 0xEC);
+    private static final Color BADGE_PAGADA_FG   = new Color(0x1F, 0x6B, 0x3B);
+    private static final Color GRIS_BG  = new Color(0xF1, 0xF2, 0xF4);
 
     private final String token;
 
+    private JLabel kpiTotal, kpiPorVencer, kpiVencido;
     private DefaultTableModel modeloTabla;
     private JTable tabla;
     private JLabel labelMensaje;
 
     private List<CuentaPorPagar> cxpsCargadas = List.of();
+    private List<OrdenCompra> ordenes = List.of();
+    private List<Proveedor> proveedores = List.of();
 
     public CuentasPorPagarPanel(String token) {
         this.token = token;
 
-        setLayout(new BorderLayout(0, 11));
+        setLayout(new BorderLayout(0, 12));
         setBackground(GalaxTheme.FONDO_PRINCIPAL);
         setBorder(new EmptyBorder(4, 2, 2, 2));
 
-        add(construirBarra(), BorderLayout.NORTH);
+        add(construirKpis(), BorderLayout.NORTH);
         add(construirTabla(), BorderLayout.CENTER);
-        add(construirPie(),   BorderLayout.SOUTH);
+        add(construirPie(), BorderLayout.SOUTH);
 
         cargar();
+        // Recarga al volver a la pestaña: recepciones y pagos cambian los saldos.
+        addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) cargar();
+        });
     }
 
-    private JComponent construirBarra() {
-        JPanel barra = new JPanel(new BorderLayout(10, 0));
-        barra.setOpaque(false);
+    private JComponent construirKpis() {
+        JPanel fila = new JPanel(new GridLayout(1, 3, 10, 0));
+        fila.setOpaque(false);
+        kpiTotal     = new JLabel("S/ 0");
+        kpiPorVencer = new JLabel("S/ 0");
+        kpiVencido   = new JLabel("S/ 0");
+        fila.add(tarjetaKpi("Total adeudado", kpiTotal, ROJO_BG, ROJO_BD, GalaxTheme.ACCION_PRIMARIA));
+        fila.add(tarjetaKpi("Por vencer (≤ 7 d)", kpiPorVencer, GalaxTheme.FONDO_PANEL, GalaxTheme.BORDE, BADGE_PARCIAL_FG));
+        fila.add(tarjetaKpi("Vencido", kpiVencido, GalaxTheme.FONDO_PANEL, GalaxTheme.BORDE, GalaxTheme.ACCION_PRIMARIA));
+        return fila;
+    }
 
-        JLabel titulo = new JLabel("Cuentas por pagar");
-        titulo.setFont(GalaxTheme.FUENTE_BODY_BOLD);
-        titulo.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
-
-        JPanel der = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        der.setOpaque(false);
-        JButton btnRefrescar = GalaxTheme.botonGhost("Actualizar");
-        btnRefrescar.addActionListener(e -> cargar());
-        JButton btnPagos = GalaxTheme.botonSecundario("Ver pagos");
-        btnPagos.addActionListener(e -> verPagos());
-        JButton btnPagar = GalaxTheme.botonPrimario("Registrar pago");
-        btnPagar.addActionListener(e -> abrirPago());
-        der.add(btnRefrescar);
-        der.add(btnPagos);
-        der.add(btnPagar);
-
-        barra.add(titulo, BorderLayout.WEST);
-        barra.add(der,    BorderLayout.EAST);
-        return barra;
+    private JPanel tarjetaKpi(String titulo, JLabel valor, Color fondo, Color borde, Color colorValor) {
+        JPanel p = new JPanel(new BorderLayout());
+        p.setBackground(fondo);
+        p.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(borde, 1, true), new EmptyBorder(9, 12, 9, 12)));
+        JLabel t = new JLabel(titulo);
+        t.setFont(GalaxTheme.FUENTE_CAPTION);
+        t.setForeground(fondo == GalaxTheme.FONDO_PANEL ? GalaxTheme.TEXTO_SECUNDARIO : GalaxTheme.ACCION_PRIMARIA);
+        valor.setFont(new Font("Segoe UI", Font.PLAIN, 17));
+        valor.setForeground(colorValor);
+        p.add(t, BorderLayout.NORTH);
+        p.add(valor, BorderLayout.SOUTH);
+        return p;
     }
 
     private JComponent construirTabla() {
         modeloTabla = new DefaultTableModel(
-            new Object[]{"ID CxP", "OC", "Monto (S/)", "Saldo (S/)", "Emisión", "Vencimiento", "Estado"}, 0) {
+            new Object[]{"Proveedor", "OC", "Vence", "Monto", "Saldo", "Estado"}, 0) {
             @Override public boolean isCellEditable(int r, int c) { return false; }
         };
         tabla = new JTable(modeloTabla);
         Componentes.estilizarTabla(tabla);
         tabla.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        int[] anchos = {55, 60, 100, 100, 95, 95, 85};
+        int[] anchos = {230, 80, 90, 90, 90, 100};
         for (int i = 0; i < anchos.length; i++)
             tabla.getColumnModel().getColumn(i).setPreferredWidth(anchos[i]);
 
-        // Color del texto según estado de la cuenta (un solo canal visual).
-        tabla.setDefaultRenderer(Object.class, new javax.swing.table.DefaultTableCellRenderer() {
-            @Override public Component getTableCellRendererComponent(JTable t, Object v,
-                    boolean sel, boolean foc, int r, int c) {
-                Component comp = super.getTableCellRendererComponent(t, v, sel, foc, r, c);
-                if (!sel) {
-                    String estado = (String) t.getValueAt(r, COL_ESTADO);
-                    if (CuentaPorPagar.PAGADA.equals(estado)) comp.setForeground(GalaxTheme.EXITO);
-                    else if (CuentaPorPagar.PARCIAL.equals(estado)) comp.setForeground(GalaxTheme.ADVERTENCIA);
-                    else comp.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
-                    comp.setBackground(t.getBackground());
-                }
-                return comp;
-            }
-        });
+        DefaultTableCellRenderer gris = new DefaultTableCellRenderer();
+        gris.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
+        tabla.getColumnModel().getColumn(1).setCellRenderer(gris);
+        DefaultTableCellRenderer der = new DefaultTableCellRenderer();
+        der.setHorizontalAlignment(SwingConstants.RIGHT);
+        tabla.getColumnModel().getColumn(3).setCellRenderer(der);
+        tabla.getColumnModel().getColumn(4).setCellRenderer(der);
+        tabla.getColumnModel().getColumn(COL_VENCE).setCellRenderer(new VenceRenderer());
+        tabla.getColumnModel().getColumn(COL_ESTADO).setCellRenderer(new EstadoRenderer());
 
         tabla.addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent e) {
-                if (e.getClickCount() == 2) verPagos();
+                int fila = tabla.rowAtPoint(e.getPoint());
+                if (fila >= 0 && fila < cxpsCargadas.size()) abrirPago(cxpsCargadas.get(fila));
             }
         });
 
@@ -114,7 +134,7 @@ public class CuentasPorPagarPanel extends JPanel {
     }
 
     private JComponent construirPie() {
-        labelMensaje = new JLabel(" ");
+        labelMensaje = new JLabel("Clic en una cuenta para registrar un pago total o parcial");
         labelMensaje.setFont(GalaxTheme.FUENTE_CAPTION);
         labelMensaje.setForeground(GalaxTheme.TEXTO_TERCIARIO);
         return labelMensaje;
@@ -123,67 +143,101 @@ public class CuentasPorPagarPanel extends JPanel {
     // ── Datos ────────────────────────────────────────────────────────────────
 
     private void cargar() {
-        modeloTabla.setRowCount(0);
         cxpsCargadas = ComprasController.listarCxP(token);
+        ordenes      = ComprasController.listarOrdenes(token);
+        proveedores  = ComprasController.listarProveedores(token);
+
+        modeloTabla.setRowCount(0);
+        BigDecimal total = BigDecimal.ZERO, porVencer = BigDecimal.ZERO, vencido = BigDecimal.ZERO;
+        LocalDate hoy = LocalDate.now();
         for (CuentaPorPagar c : cxpsCargadas) {
             modeloTabla.addRow(new Object[]{
-                c.getId(),
+                nombreProveedor(c.getIdOrden()),
                 "OC-" + c.getIdOrden(),
-                Fmt.dec(c.getMonto()),
-                Fmt.dec(c.getSaldo()),
-                c.getFechaEmision() != null ? c.getFechaEmision().format(FMT) : "—",
                 c.getFechaVencimiento() != null ? c.getFechaVencimiento().format(FMT) : "—",
+                Fmt.entero(c.getMonto().longValue()),
+                Fmt.entero(c.getSaldo().longValue()),
                 c.getEstado()
             });
+            if (!CuentaPorPagar.PAGADA.equals(c.getEstado()) && c.getFechaVencimiento() != null) {
+                total = total.add(c.getSaldo());
+                long dias = java.time.temporal.ChronoUnit.DAYS.between(hoy, c.getFechaVencimiento());
+                if (dias < 0) vencido = vencido.add(c.getSaldo());
+                else if (dias <= 7) porVencer = porVencer.add(c.getSaldo());
+            }
         }
-        labelMensaje.setText(cxpsCargadas.size() + " cuenta(s)  ·  doble clic para ver pagos");
+        kpiTotal.setText(Fmt.solesMiles(total));
+        kpiPorVencer.setText(Fmt.solesMiles(porVencer));
+        kpiVencido.setText(Fmt.solesMiles(vencido));
+        labelMensaje.setText(cxpsCargadas.size()
+            + " cuenta(s)  ·  Clic en una cuenta para registrar un pago total o parcial");
     }
 
-    private CuentaPorPagar seleccionada() {
-        int fila = tabla.getSelectedRow();
-        if (fila < 0 || fila >= cxpsCargadas.size()) return null;
-        return cxpsCargadas.get(fila);
+    private String nombreProveedor(int idOrden) {
+        return ordenes.stream().filter(oc -> oc.getId() == idOrden).findFirst()
+            .map(oc -> proveedores.stream().filter(p -> p.getId() == oc.getIdProveedor())
+                .findFirst().map(Proveedor::getRazonSocial).orElse("—"))
+            .orElse("—");
     }
 
-    private void verPagos() {
-        CuentaPorPagar cxp = seleccionada();
-        if (cxp == null) { labelMensaje.setText("Seleccione una cuenta primero."); return; }
-        List<Pago> pagos = ComprasController.listarPagosDeCxP(token, cxp.getId());
-
-        if (pagos.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Esta cuenta aún no tiene pagos registrados.");
-            return;
-        }
-        StringBuilder sb = new StringBuilder();
-        sb.append("Pagos de CxP-").append(cxp.getId())
-          .append("  (OC-").append(cxp.getIdOrden()).append(")\n")
-          .append("Monto: S/ ").append(cxp.getMonto().setScale(2))
-          .append("  Saldo: S/ ").append(cxp.getSaldo().setScale(2)).append("\n\n");
-        for (Pago pg : pagos) {
-            sb.append("  - ").append(pg.getFecha().format(FMT))
-              .append("  S/ ").append(pg.getMonto().setScale(2))
-              .append("  ").append(pg.getMetodo()).append("\n");
-        }
-        JTextArea ta = new JTextArea(sb.toString());
-        ta.setFont(GalaxTheme.FUENTE_MONO);
-        ta.setEditable(false);
-        ta.setBackground(GalaxTheme.FONDO_PRINCIPAL);
-        JScrollPane sp = new JScrollPane(ta);
-        sp.setPreferredSize(new Dimension(460, 200));
-        JOptionPane.showMessageDialog(this, sp, "Pagos realizados", JOptionPane.PLAIN_MESSAGE);
-    }
-
-    private void abrirPago() {
-        CuentaPorPagar cxp = seleccionada();
-        if (cxp == null) { labelMensaje.setText("Seleccione una cuenta primero."); return; }
-        if (cxp.getEstado().equals(CuentaPorPagar.PAGADA)) {
-            JOptionPane.showMessageDialog(this, "Esta cuenta ya está completamente pagada.",
-                "Sin saldo", JOptionPane.INFORMATION_MESSAGE);
+    private void abrirPago(CuentaPorPagar cxp) {
+        if (CuentaPorPagar.PAGADA.equals(cxp.getEstado())) {
+            labelMensaje.setText("Esta cuenta ya está completamente pagada.");
             return;
         }
         Window owner = SwingUtilities.getWindowAncestor(this);
-        PagoCxPDialog dlg = new PagoCxPDialog(owner, token, cxp);
+        PagoCxPDialog dlg = new PagoCxPDialog(owner, token, cxp, nombreProveedor(cxp.getIdOrden()));
         dlg.setVisible(true);
-        if (dlg.fueRegistrado()) cargar();
+        if (dlg.fueRegistrado()) {
+            cargar();
+            labelMensaje.setText(dlg.getMensajeResultado());
+        }
+    }
+
+    // ── Renderers ────────────────────────────────────────────────────────────
+
+    /** Fecha de vencimiento coloreada: rojo si vencida, ámbar si ≤7 días, gris si normal. */
+    private class VenceRenderer extends DefaultTableCellRenderer {
+        @Override public Component getTableCellRendererComponent(JTable t, Object v,
+                boolean sel, boolean foc, int fila, int col) {
+            Component c = super.getTableCellRendererComponent(t, v, sel, foc, fila, col);
+            Color color = GalaxTheme.TEXTO_SECUNDARIO;
+            if (fila < cxpsCargadas.size()) {
+                CuentaPorPagar cxp = cxpsCargadas.get(fila);
+                if (!CuentaPorPagar.PAGADA.equals(cxp.getEstado()) && cxp.getFechaVencimiento() != null) {
+                    long dias = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), cxp.getFechaVencimiento());
+                    if (dias < 0) color = GalaxTheme.ACCION_PRIMARIA;
+                    else if (dias <= 7) color = BADGE_PARCIAL_FG;
+                }
+            }
+            c.setForeground(color);
+            return c;
+        }
+    }
+
+    /** Badge de estado con la paleta exacta del mockup. */
+    private class EstadoRenderer implements TableCellRenderer {
+        @Override public Component getTableCellRendererComponent(JTable t, Object v,
+                boolean sel, boolean foc, int fila, int col) {
+            String estado = String.valueOf(v);
+            Color bg, fg;
+            switch (estado) {
+                case CuentaPorPagar.PAGADA:  bg = BADGE_PAGADA_BG;  fg = BADGE_PAGADA_FG;  break;
+                case CuentaPorPagar.PARCIAL: bg = BADGE_PARCIAL_BG; fg = BADGE_PARCIAL_FG; break;
+                default:
+                    boolean vencida = fila < cxpsCargadas.size()
+                        && cxpsCargadas.get(fila).getFechaVencimiento() != null
+                        && cxpsCargadas.get(fila).getFechaVencimiento().isBefore(LocalDate.now());
+                    bg = vencida ? BADGE_VENCIDO_BG : GRIS_BG;
+                    fg = vencida ? GalaxTheme.ACCION_PRIMARIA : GalaxTheme.TEXTO_SECUNDARIO;
+            }
+            String etiqueta = CuentaPorPagar.PAGADA.equals(estado) ? "Pagada"
+                : CuentaPorPagar.PARCIAL.equals(estado) ? "Parcial"
+                : (bg == BADGE_VENCIDO_BG ? "Vencido" : "Pendiente");
+            JPanel wrap = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 6));
+            wrap.setBackground(sel ? t.getSelectionBackground() : t.getBackground());
+            wrap.add(Componentes.pill(etiqueta, fg, bg));
+            return wrap;
+        }
     }
 }
