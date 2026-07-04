@@ -92,19 +92,25 @@ public class CajaController {
     }
 
     // ── Resumen del turno ───────────────────────────────────────────────────
+    /**
+     * Ventas: las cobradas dentro del turno (como siempre). Reembolsos: atribuidos
+     * al turno EN CUYA VENTANA salió el efectivo (por fecha de la devolución, no por
+     * el turno de la venta original) — así un reembolso de una venta de un turno
+     * anterior se descuenta del turno en curso, que es de donde realmente salió la
+     * plata, y no del turno original (que ya cerró y no puede corregirse).
+     */
     public static ResumenTurno calcularResumen(int idTurno) {
         try {
             return BaseDAO.enTransaccion(conn -> {
+                Turno turno = turnoDAO.buscarPorId(conn, idTurno);
                 List<Venta> ventas = ventaDAO.listarPorTurno(conn, idTurno);
                 BigDecimal efectivo = BigDecimal.ZERO, digital = BigDecimal.ZERO;
                 int n = 0;
-                java.util.Set<Integer> idsVentas = new java.util.HashSet<>();
                 java.util.Map<Integer, String> metodoPorVenta = new java.util.HashMap<>();
 
                 for (Venta v : ventas) {
                     if (!Venta.ESTADO_COBRADA.equals(v.getEstado())) continue;
                     n++;
-                    idsVentas.add(v.getId());
                     metodoPorVenta.put(v.getId(), v.getMetodoPago());
                     if (Venta.PAGO_EFECTIVO.equalsIgnoreCase(v.getMetodoPago()))
                         efectivo = efectivo.add(v.getTotal());
@@ -114,15 +120,25 @@ public class CajaController {
 
                 BigDecimal reembolsoEfec = BigDecimal.ZERO, reembolsoDig = BigDecimal.ZERO;
                 int nReembolsos = 0;
-                for (Devolucion d : devDAO.listarTodas(conn)) {
-                    if (!Devolucion.TIPO_REEMBOLSO.equals(d.getTipoResolucion())) continue;
-                    if (!idsVentas.contains(d.getIdVentaOriginal())) continue;
-                    nReembolsos++;
-                    String metodo = metodoPorVenta.get(d.getIdVentaOriginal());
-                    if (Venta.PAGO_EFECTIVO.equalsIgnoreCase(metodo))
-                        reembolsoEfec = reembolsoEfec.add(d.getMontoDevolver());
-                    else
-                        reembolsoDig = reembolsoDig.add(d.getMontoDevolver());
+                LocalDateTime desde = turno != null ? turno.getFechaApertura() : null;
+                LocalDateTime hasta = turno != null ? turno.getFechaCierre() : null; // null = turno en curso
+                if (desde != null) {
+                    for (Devolucion d : devDAO.listarTodas(conn)) {
+                        if (!Devolucion.TIPO_REEMBOLSO.equals(d.getTipoResolucion())) continue;
+                        if (d.getFechaHora().isBefore(desde)) continue;
+                        if (hasta != null && !d.getFechaHora().isBefore(hasta)) continue;
+                        nReembolsos++;
+                        String metodo = metodoPorVenta.get(d.getIdVentaOriginal());
+                        if (metodo == null) {
+                            // Venta de un turno anterior: buscar su método de pago aparte.
+                            Venta original = ventaDAO.buscarPorId(conn, d.getIdVentaOriginal());
+                            metodo = original != null ? original.getMetodoPago() : null;
+                        }
+                        if (Venta.PAGO_EFECTIVO.equalsIgnoreCase(metodo))
+                            reembolsoEfec = reembolsoEfec.add(d.getMontoDevolver());
+                        else
+                            reembolsoDig = reembolsoDig.add(d.getMontoDevolver());
+                    }
                 }
                 return new ResumenTurno(idTurno, n, efectivo, digital, nReembolsos, reembolsoEfec, reembolsoDig);
             });

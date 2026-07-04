@@ -381,6 +381,11 @@ public class FinanzasController {
                 ejes.addAll(bIng.keySet());
                 ejes.addAll(bEgr.keySet());
                 List<String> labels = new ArrayList<>(ejes);
+                // DIA ("07h"…"23h", incluido el default rango==null) e HIST ("2024"…"2026")
+                // no vienen de un cubo prellenado en orden: la unión de ambos flujos puede
+                // quedar desordenada. SEMANA/MES/ANIO ya están en orden natural y no se tocan.
+                boolean esDiaODefault = rango == null || DIA.equals(rango);
+                if (esDiaODefault || HIST.equals(rango)) java.util.Collections.sort(labels);
                 List<Double> vIng = new ArrayList<>(), vEgr = new ArrayList<>();
                 for (String l : labels) {
                     vIng.add(bIng.getOrDefault(l, 0.0));

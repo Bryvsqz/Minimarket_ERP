@@ -169,7 +169,8 @@ public class PlanillaDAO extends BaseDAO {
         }
     }
 
-    /** Total neto acumulado de la última planilla PAGADA (para KPI dashboard). */
+    /** Total neto de la última planilla GENERADA (CALCULADA o PAGADA), para el KPI
+     *  del dashboard: el costo comprometido más reciente, sin esperar a que se pague. */
     public BigDecimal totalUltimaPlanilla(Connection conn) throws SQLException {
         String sql = "SELECT total_neto FROM planilla ORDER BY periodo DESC LIMIT 1";
         try (PreparedStatement ps = conn.prepareStatement(sql);

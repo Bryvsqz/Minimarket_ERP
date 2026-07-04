@@ -47,6 +47,8 @@ public class Gasto {
     }
     public void setFecha(LocalDate f) {
         if (f == null) throw new IllegalArgumentException("La fecha del gasto es obligatoria.");
+        if (f.isAfter(LocalDate.now()))
+            throw new IllegalArgumentException("La fecha del gasto no puede ser futura.");
         this.fecha = f;
     }
     public void setDescripcion(String descripcion) {
