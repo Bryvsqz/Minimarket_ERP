@@ -280,15 +280,28 @@ public class ComprasController {
         } catch (Exception e) { return List.of(); }
     }
 
+    /** Línea de una orden de compra: producto, cantidad y costo unitario PACTADO
+     *  con el proveedor (el precio lo pone el proveedor, no el costo promedio propio). */
+    public static class LineaOC {
+        public final int idProducto;
+        public final int cantidad;
+        public final BigDecimal costoUnitario;
+        public LineaOC(int idProducto, int cantidad, BigDecimal costoUnitario) {
+            this.idProducto    = idProducto;
+            this.cantidad      = cantidad;
+            this.costoUnitario = costoUnitario;
+        }
+    }
+
     /**
      * Crea (idOrden == null) o actualiza (BORRADOR existente) el borrador de una OC
-     * con sus líneas, a costo promedio vigente. NO aplica el umbral: la orden queda
-     * en BORRADOR hasta enviarla con {@link #enviarOrden} (flujo del mockup:
-     * "Guardar borrador" · "Enviar a aprobación").
+     * con sus líneas al costo pactado con el proveedor (la vista lo prellena con el
+     * costo promedio como sugerencia). NO aplica el umbral: la orden queda en
+     * BORRADOR hasta enviarla con {@link #enviarOrden} (flujo del mockup:
+     * "Guardar borrador" · "Enviar").
      */
     public static ResultadoCompras guardarBorrador(String token, Integer idOrden,
-            int idProveedor, List<int[]> lineas) {
-        // lineas: cada int[] = {idProducto, cantidad}
+            int idProveedor, List<LineaOC> lineas) {
 
         if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR) &&
             !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
@@ -297,6 +310,16 @@ public class ComprasController {
         if (lineas == null || lineas.isEmpty())
             return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
                 "La orden debe tener al menos una línea.");
+        // Ninguna línea inválida se descarta en silencio: se rechaza la operación.
+        for (int i = 0; i < lineas.size(); i++) {
+            LineaOC l = lineas.get(i);
+            if (l.cantidad <= 0)
+                return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                    "Línea " + (i + 1) + ": la cantidad debe ser al menos 1.");
+            if (l.costoUnitario == null || l.costoUnitario.signum() <= 0)
+                return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                    "Línea " + (i + 1) + ": el costo unitario debe ser mayor a 0.");
+        }
         try {
             Usuario usuario = GestorSesion.getUsuario(token);
             return BaseDAO.enTransaccion(conn -> {
@@ -384,25 +407,21 @@ public class ComprasController {
         }
     }
 
-    /** Inserta las líneas de la orden usando el costo promedio como referencia; devuelve el total. */
-    private static BigDecimal insertarLineas(Connection conn, int idOrden, List<int[]> lineas)
+    /** Inserta las líneas de la orden con el costo pactado; devuelve el total.
+     *  El costo digitado viaja al detalle, al total, al umbral y a la recepción. */
+    private static BigDecimal insertarLineas(Connection conn, int idOrden, List<LineaOC> lineas)
             throws SQLException {
         BigDecimal total = BigDecimal.ZERO;
-        for (int[] linea : lineas) {
-            int idProd = linea[0];
-            int cantidad = linea[1];
-            if (cantidad <= 0) continue;
-            Producto prod = prodDAO.buscarPorId(conn, idProd);
-            if (prod == null) continue;
-            BigDecimal costoUnit = prod.getCostoPromedio().compareTo(BigDecimal.ZERO) > 0
-                ? prod.getCostoPromedio() : BigDecimal.ONE;
+        for (LineaOC linea : lineas) {
+            Producto prod = prodDAO.buscarPorId(conn, linea.idProducto);
+            if (prod == null) continue;   // producto inexistente: la vista no lo permite
             DetalleOrdenCompra det = new DetalleOrdenCompra();
             det.setIdOrden(idOrden);
-            det.setIdProducto(idProd);
-            det.setCantidad(cantidad);
-            det.setCostoUnitario(costoUnit);
+            det.setIdProducto(linea.idProducto);
+            det.setCantidad(linea.cantidad);
+            det.setCostoUnitario(linea.costoUnitario);
             docDAO.crear(conn, det);
-            total = total.add(costoUnit.multiply(BigDecimal.valueOf(cantidad)));
+            total = total.add(linea.costoUnitario.multiply(BigDecimal.valueOf(linea.cantidad)));
         }
         return total;
     }
@@ -434,6 +453,97 @@ public class ComprasController {
         } catch (Exception e) {
             return ResultadoCompras.error(ResultadoCompras.Estado.ERROR_SISTEMA,
                 "Error al resolver la orden: " + e.getMessage());
+        }
+    }
+
+    /**
+     * ANULA una orden que aún no movió mercadería (ciclo de vida RF-COM-02).
+     * Permitido sobre BORRADOR / PENDIENTE_APROBACION / APROBADA / ENVIADA y solo
+     * si no registra recepciones. El motivo (obligatorio) queda en 'observacion'.
+     */
+    public static ResultadoCompras anularOrden(String token, int idOrden, String motivo) {
+        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR) &&
+            !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
+            return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
+                "Solo administrador o gerente pueden anular órdenes.");
+        if (motivo == null || motivo.isBlank())
+            return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                "El motivo de anulación es obligatorio.");
+        try {
+            Usuario usuario = GestorSesion.getUsuario(token);
+            return BaseDAO.enTransaccion(conn -> {
+                OrdenCompra oc = ocDAO.buscarPorId(conn, idOrden);
+                if (oc == null)
+                    return ResultadoCompras.error(ResultadoCompras.Estado.NO_ENCONTRADO,
+                        "Orden no encontrada.");
+                boolean anulable = oc.getEstado().equals(OrdenCompra.BORRADOR)
+                    || oc.getEstado().equals(OrdenCompra.PENDIENTE_APROBACION)
+                    || oc.getEstado().equals(OrdenCompra.APROBADA)
+                    || oc.getEstado().equals(OrdenCompra.ENVIADA);
+                if (!anulable)
+                    return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                        "Solo se anulan órdenes en BORRADOR, PENDIENTE, APROBADA o ENVIADA.");
+                if (!recDAO.listarPorOrden(conn, idOrden).isEmpty())
+                    return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                        "La orden ya registra recepciones de mercadería: no puede anularse.");
+                String obs = "Anulada por " + usuario.getUsuario() + ": " + motivo.trim();
+                ocDAO.anular(conn, idOrden, obs.length() > 200 ? obs.substring(0, 200) : obs);
+                return ResultadoCompras.ok("OC-" + idOrden + " anulada.");
+            });
+        } catch (Exception e) {
+            return ResultadoCompras.error(ResultadoCompras.Estado.ERROR_SISTEMA,
+                "Error al anular la orden: " + e.getMessage());
+        }
+    }
+
+    /** Elimina físicamente un BORRADOR (nunca llegó a ser documento hacia el proveedor). */
+    public static ResultadoCompras eliminarBorrador(String token, int idOrden) {
+        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR) &&
+            !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
+            return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
+                "Solo administrador o gerente pueden eliminar borradores.");
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                OrdenCompra oc = ocDAO.buscarPorId(conn, idOrden);
+                if (oc == null)
+                    return ResultadoCompras.error(ResultadoCompras.Estado.NO_ENCONTRADO,
+                        "Orden no encontrada.");
+                if (!oc.getEstado().equals(OrdenCompra.BORRADOR))
+                    return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                        "Solo se eliminan órdenes en estado BORRADOR (use Anular para el resto).");
+                ocDAO.eliminar(conn, idOrden);   // el detalle cae por ON DELETE CASCADE
+                return ResultadoCompras.ok("Borrador OC-" + idOrden + " eliminado.");
+            });
+        } catch (Exception e) {
+            return ResultadoCompras.error(ResultadoCompras.Estado.ERROR_SISTEMA,
+                "Error al eliminar el borrador: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Marca la OC como ENVIADA al proveedor. Se invoca al exportar el PDF de una
+     * OC APROBADA: el PDF es el documento operativo que se entrega al proveedor.
+     */
+    public static ResultadoCompras marcarEnviada(String token, int idOrden) {
+        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR) &&
+            !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
+            return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
+                "Solo administrador o gerente pueden enviar órdenes al proveedor.");
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                OrdenCompra oc = ocDAO.buscarPorId(conn, idOrden);
+                if (oc == null)
+                    return ResultadoCompras.error(ResultadoCompras.Estado.NO_ENCONTRADO,
+                        "Orden no encontrada.");
+                if (!oc.getEstado().equals(OrdenCompra.APROBADA))
+                    return ResultadoCompras.error(ResultadoCompras.Estado.DATO_INVALIDO,
+                        "Solo una orden APROBADA puede marcarse como enviada.");
+                ocDAO.actualizarEstado(conn, idOrden, OrdenCompra.ENVIADA);
+                return ResultadoCompras.ok("OC-" + idOrden + " marcada como ENVIADA al proveedor.");
+            });
+        } catch (Exception e) {
+            return ResultadoCompras.error(ResultadoCompras.Estado.ERROR_SISTEMA,
+                "Error al marcar la orden como enviada: " + e.getMessage());
         }
     }
 

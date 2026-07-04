@@ -22,16 +22,32 @@ import java.util.Map;
  * DetalleOcTicketDialog — detalle de una orden de compra en formato ticket
  * compacto (texto monoespaciado de 46 columnas, misma técnica que el
  * ComprobanteTicket del POS). Reemplaza al antiguo JOptionPane ancho.
+ *
+ * Exportar el PDF de una OC APROBADA la marca ENVIADA: el PDF es el documento
+ * operativo que se entrega al proveedor (ciclo de vida RF-COM-02).
  */
 public class DetalleOcTicketDialog extends JDialog {
 
     private static final int ANCHO = 46;
     private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
 
+    private final String token;
+    private final OrdenCompra oc;
+    private final Proveedor proveedor;
+    private final List<DetalleOrdenCompra> detalles;
+    private final Map<Integer, String> nombres;
+    private JTextArea ta;
+    private JPanel headIzq;          // título + pill de estado (se refresca al enviar)
+    private boolean estadoCambiado = false;
+
     public DetalleOcTicketDialog(Window owner, String token, OrdenCompra oc,
                                  Proveedor proveedor, Map<Integer, String> nombresProductos) {
         super(owner, "Detalle de la orden", ModalityType.APPLICATION_MODAL);
-        List<DetalleOrdenCompra> detalles = ComprasController.listarDetallesOrden(token, oc.getId());
+        this.token     = token;
+        this.oc        = oc;
+        this.proveedor = proveedor;
+        this.nombres   = nombresProductos;
+        this.detalles  = ComprasController.listarDetallesOrden(token, oc.getId());
 
         setResizable(false);
         getContentPane().setBackground(GalaxTheme.FONDO_PANEL);
@@ -39,7 +55,7 @@ public class DetalleOcTicketDialog extends JDialog {
 
         add(construirCabecera(oc), BorderLayout.NORTH);
 
-        JTextArea ta = new JTextArea(render(oc, proveedor, detalles, nombresProductos));
+        ta = new JTextArea(render(oc, proveedor, detalles, nombres));
         ta.setFont(GalaxTheme.FUENTE_MONO);
         ta.setEditable(false);
         ta.setBackground(GalaxTheme.FONDO_PANEL);
@@ -54,7 +70,7 @@ public class DetalleOcTicketDialog extends JDialog {
         pie.setBackground(GalaxTheme.FONDO_PRINCIPAL);
         pie.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, GalaxTheme.BORDE));
         JButton btnExportar = GalaxTheme.botonSecundario("Exportar PDF");
-        btnExportar.addActionListener(e -> exportar(oc, proveedor, detalles, nombresProductos));
+        btnExportar.addActionListener(e -> exportar());
         JButton btnCerrar = GalaxTheme.botonGhost("Cerrar");
         btnCerrar.addActionListener(e -> dispose());
         pie.add(btnExportar);
@@ -65,6 +81,9 @@ public class DetalleOcTicketDialog extends JDialog {
         setSize(430, alto);
         setLocationRelativeTo(owner);
     }
+
+    /** true si la OC cambió de estado dentro del diálogo (la lista debe recargarse). */
+    public boolean fueEstadoCambiado() { return estadoCambiado; }
 
     /** Franja burdeos + título "OC-n°" + badge de estado + cerrar. */
     private JComponent construirCabecera(OrdenCompra oc) {
@@ -83,15 +102,15 @@ public class DetalleOcTicketDialog extends JDialog {
         head.setBorder(BorderFactory.createCompoundBorder(
             BorderFactory.createMatteBorder(0, 0, 1, 0, GalaxTheme.BORDE),
             new EmptyBorder(11, 16, 11, 16)));
-        JPanel izq = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
-        izq.setOpaque(false);
+        headIzq = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        headIzq.setOpaque(false);
         JLabel titulo = new JLabel(String.format("Orden de compra OC-%04d", oc.getId()));
         titulo.setFont(new Font("Segoe UI", Font.PLAIN, 15));
         titulo.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
-        izq.add(titulo);
-        izq.add(Componentes.pill(EstadosOc.etiqueta(oc.getEstado()),
+        headIzq.add(titulo);
+        headIzq.add(Componentes.pill(EstadosOc.etiqueta(oc.getEstado()),
             EstadosOc.fg(oc.getEstado()), EstadosOc.bg(oc.getEstado())));
-        head.add(izq, BorderLayout.WEST);
+        head.add(headIzq, BorderLayout.WEST);
         JLabel cerrar = new JLabel("✕");
         cerrar.setFont(GalaxTheme.FUENTE_BODY);
         cerrar.setForeground(GalaxTheme.TEXTO_TERCIARIO);
@@ -149,10 +168,9 @@ public class DetalleOcTicketDialog extends JDialog {
 
     // ── Exportar (documento operativo para el proveedor) ─────────────────────
 
-    private void exportar(OrdenCompra oc, Proveedor prov,
-                          List<DetalleOrdenCompra> detalles, Map<Integer, String> nombres) {
+    private void exportar() {
         Doc doc = new Doc(String.format("Orden de compra OC-%04d", oc.getId()))
-            .meta("Proveedor", prov != null ? prov.getRazonSocial() + " · RUC " + prov.getRuc() : "—")
+            .meta("Proveedor", proveedor != null ? proveedor.getRazonSocial() + " · RUC " + proveedor.getRuc() : "—")
             .meta("Fecha de emisión", oc.getFechaEmision() != null ? oc.getFechaEmision().format(FMT) : "—")
             .meta("Estado", EstadosOc.etiqueta(oc.getEstado()));
         List<String[]> filas = new java.util.ArrayList<>();
@@ -165,7 +183,28 @@ public class DetalleOcTicketDialog extends JDialog {
            .par("Total de la orden", Fmt.soles(oc.getTotal()));
         if (oc.getObservacion() != null && !oc.getObservacion().isBlank())
             doc.par("Observación", oc.getObservacion());
-        ExportadorErp.exportarDesde(this, String.format("orden_compra_oc_%04d", oc.getId()), doc);
+
+        boolean generado = ExportadorErp.exportarDesde(this,
+            String.format("orden_compra_oc_%04d", oc.getId()), doc);
+
+        // El PDF ES el documento al proveedor: exportar una OC APROBADA la marca ENVIADA.
+        if (generado && OrdenCompra.APROBADA.equals(oc.getEstado())) {
+            if (ComprasController.marcarEnviada(token, oc.getId()).fueExitoso()) {
+                oc.setEstado(OrdenCompra.ENVIADA);
+                estadoCambiado = true;
+                refrescarEstado();
+            }
+        }
+    }
+
+    /** Actualiza el pill de la cabecera y el texto del ticket tras el cambio de estado. */
+    private void refrescarEstado() {
+        headIzq.remove(1);
+        headIzq.add(Componentes.pill(EstadosOc.etiqueta(oc.getEstado()),
+            EstadosOc.fg(oc.getEstado()), EstadosOc.bg(oc.getEstado())));
+        headIzq.revalidate();
+        headIzq.repaint();
+        ta.setText(render(oc, proveedor, detalles, nombres));
     }
 
     private static String recortar(String s, int max) {

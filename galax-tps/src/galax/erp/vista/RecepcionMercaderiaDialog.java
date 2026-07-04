@@ -452,11 +452,13 @@ public class RecepcionMercaderiaDialog extends JDialog {
         return p != null ? p.getNombre() : "ID " + d.getIdProducto();
     }
 
-    /** Costo con el que ingresa el stock: costo promedio vigente o el pactado en la OC. */
+    /** Costo con el que ingresa el stock: el PACTADO en la OC (el precio lo puso el
+     *  proveedor); solo si falta se cae al costo promedio vigente. */
     private BigDecimal costoDe(DetalleOrdenCompra d) {
+        if (d.getCostoUnitario() != null && d.getCostoUnitario().signum() > 0)
+            return d.getCostoUnitario();
         Producto p = productoDe(d.getIdProducto());
-        return (p != null && p.getCostoPromedio().signum() > 0)
-            ? p.getCostoPromedio() : d.getCostoUnitario();
+        return p != null ? p.getCostoPromedio() : BigDecimal.ZERO;
     }
 
     private boolean esCredito() {

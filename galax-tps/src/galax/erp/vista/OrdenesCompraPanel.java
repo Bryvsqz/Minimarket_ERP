@@ -65,7 +65,7 @@ public class OrdenesCompraPanel extends JPanel {
     private JTextField campoBusqueda;
     private JComboBox<String> cboFiltro;
     private JLabel labelMensaje;
-    private JButton btnAprobar, btnRechazar;
+    private JButton btnAprobar, btnRechazar, btnAnular;
 
     private List<OrdenCompra> todas = List.of();
     /** Órdenes visibles, alineadas 1:1 con las filas de la tabla. */
@@ -170,18 +170,25 @@ public class OrdenesCompraPanel extends JPanel {
         labelMensaje.setForeground(GalaxTheme.TEXTO_TERCIARIO);
         pie.add(labelMensaje, BorderLayout.WEST);
 
-        if (esGerente) {
-            // Resolución de la OC: solo aparece habilitada sobre PENDIENTE_APROBACION.
+        if (puedeCrear) {
             JPanel acciones = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
             acciones.setOpaque(false);
-            btnRechazar = GalaxTheme.botonCritico("Rechazar");
-            btnRechazar.addActionListener(e -> resolver(false));
-            btnRechazar.setEnabled(false);
-            btnAprobar = GalaxTheme.botonPrimario("Aprobar");
-            btnAprobar.addActionListener(e -> resolver(true));
-            btnAprobar.setEnabled(false);
-            acciones.add(btnRechazar);
-            acciones.add(btnAprobar);
+            // Ciclo de vida: anular una OC sin recepciones (o eliminar un borrador).
+            btnAnular = GalaxTheme.botonSecundario("Anular");
+            btnAnular.addActionListener(e -> anular());
+            btnAnular.setEnabled(false);
+            acciones.add(btnAnular);
+            if (esGerente) {
+                // Resolución de la OC: solo habilitada sobre PENDIENTE_APROBACION.
+                btnRechazar = GalaxTheme.botonCritico("Rechazar");
+                btnRechazar.addActionListener(e -> resolver(false));
+                btnRechazar.setEnabled(false);
+                btnAprobar = GalaxTheme.botonPrimario("Aprobar");
+                btnAprobar.addActionListener(e -> resolver(true));
+                btnAprobar.setEnabled(false);
+                acciones.add(btnRechazar);
+                acciones.add(btnAprobar);
+            }
             pie.add(acciones, BorderLayout.EAST);
         }
         return pie;
@@ -223,13 +230,27 @@ public class OrdenesCompraPanel extends JPanel {
         actualizarAcciones();
     }
 
-    /** Habilita Aprobar/Rechazar solo para el Gerente sobre una OC pendiente. */
+    /** Habilita Aprobar/Rechazar (Gerente, OC pendiente) y Anular (OC sin recepciones). */
     private void actualizarAcciones() {
-        if (btnAprobar == null) return;
         OrdenCompra oc = seleccionada();
-        boolean pendiente = oc != null && oc.getEstado().equals(OrdenCompra.PENDIENTE_APROBACION);
-        btnAprobar.setEnabled(pendiente);
-        btnRechazar.setEnabled(pendiente);
+        if (btnAprobar != null) {
+            boolean pendiente = oc != null && oc.getEstado().equals(OrdenCompra.PENDIENTE_APROBACION);
+            btnAprobar.setEnabled(pendiente);
+            btnRechazar.setEnabled(pendiente);
+        }
+        if (btnAnular != null) {
+            btnAnular.setEnabled(oc != null && esAnulable(oc.getEstado()));
+            btnAnular.setText(oc != null && oc.getEstado().equals(OrdenCompra.BORRADOR)
+                ? "Eliminar borrador" : "Anular");
+        }
+    }
+
+    /** Estados desde los que la OC aún puede anularse (nunca con mercadería recibida). */
+    private static boolean esAnulable(String estado) {
+        return estado.equals(OrdenCompra.BORRADOR)
+            || estado.equals(OrdenCompra.PENDIENTE_APROBACION)
+            || estado.equals(OrdenCompra.APROBADA)
+            || estado.equals(OrdenCompra.ENVIADA);
     }
 
     private OrdenCompra seleccionada() {
@@ -263,8 +284,10 @@ public class OrdenesCompraPanel extends JPanel {
                 nombresProductos.put(p.getId(), p.getNombre());
         }
         Window owner = SwingUtilities.getWindowAncestor(this);
-        new DetalleOcTicketDialog(owner, token, oc, proveedorDe(oc.getIdProveedor()),
-            nombresProductos).setVisible(true);
+        DetalleOcTicketDialog dlg = new DetalleOcTicketDialog(owner, token, oc,
+            proveedorDe(oc.getIdProveedor()), nombresProductos);
+        dlg.setVisible(true);
+        if (dlg.fueEstadoCambiado()) cargar();   // APROBADA → ENVIADA al exportar el PDF
     }
 
     private void abrirEditorOC(OrdenCompra borrador) {
@@ -276,6 +299,33 @@ public class OrdenesCompraPanel extends JPanel {
         if (dlg.fueGuardado()) {
             cargar();
             labelMensaje.setText(dlg.getMensajeResultado());
+        }
+    }
+
+    /** Anula la OC seleccionada (con motivo) o elimina el borrador (RF-COM-02). */
+    private void anular() {
+        OrdenCompra oc = seleccionada();
+        if (oc == null) { labelMensaje.setText("Seleccione una orden primero."); return; }
+
+        ResultadoCompras res;
+        if (oc.getEstado().equals(OrdenCompra.BORRADOR)) {
+            int conf = JOptionPane.showConfirmDialog(this,
+                "¿Eliminar el borrador OC-" + oc.getId() + "? Esta acción no se puede deshacer.",
+                "Eliminar borrador", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+            if (conf != JOptionPane.YES_OPTION) return;
+            res = ComprasController.eliminarBorrador(token, oc.getId());
+        } else {
+            String motivo = JOptionPane.showInputDialog(this,
+                "Ingrese el motivo de anulación (obligatorio):",
+                "Anular OC-" + oc.getId(), JOptionPane.WARNING_MESSAGE);
+            if (motivo == null || motivo.isBlank()) return; // canceló
+            res = ComprasController.anularOrden(token, oc.getId(), motivo.trim());
+        }
+        if (res.fueExitoso()) {
+            labelMensaje.setText(res.getMensaje());
+            cargar();
+        } else {
+            JOptionPane.showMessageDialog(this, res.getMensaje(), "Error", JOptionPane.ERROR_MESSAGE);
         }
     }
 

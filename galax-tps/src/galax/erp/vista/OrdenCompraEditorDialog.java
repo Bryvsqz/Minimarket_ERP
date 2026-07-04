@@ -28,11 +28,12 @@ import java.util.Map;
 /**
  * OrdenCompraEditorDialog — editor de una OC (RF-COM-02), espejo 1:1 de
  * galax_orden_compra_editor.html: badge "Borrador", proveedor con su RUC y
- * condición debajo, fecha de emisión, líneas con costo unitario (costo promedio
- * de referencia) y subtotal calculados, total grande y aviso de umbral dinámico.
+ * condición debajo, fecha de emisión, líneas con costo unitario EDITABLE (el
+ * precio lo pone el proveedor; el costo promedio se prellena como sugerencia)
+ * y subtotal calculado, total grande y aviso de umbral dinámico.
  * Crea órdenes nuevas o reabre BORRADORES (icono ✎ de la lista). Los botones
- * siguen el flujo del mockup: Guardar borrador · Enviar a aprobación (sobre el
- * umbral queda pendiente del Gerente; debajo se aprueba automáticamente).
+ * siguen el flujo del mockup: Guardar borrador · Enviar (sobre el umbral queda
+ * pendiente del Gerente; debajo se aprueba automáticamente).
  */
 public class OrdenCompraEditorDialog extends JDialog {
 
@@ -58,6 +59,8 @@ public class OrdenCompraEditorDialog extends JDialog {
     private final Map<String, Producto> productosPorNombre = new LinkedHashMap<>();
     private final Map<Integer, Producto> productosPorId = new LinkedHashMap<>();
     private boolean recalculando = false;
+    /** Índices de filas con cantidad o costo inválidos: bloquean el guardado. */
+    private final java.util.Set<Integer> filasInvalidas = new java.util.LinkedHashSet<>();
 
     public OrdenCompraEditorDialog(Window owner, String token, List<Proveedor> proveedores) {
         this(owner, token, proveedores, null);
@@ -257,8 +260,10 @@ public class OrdenCompraEditorDialog extends JDialog {
     }
 
     private JComponent construirTabla() {
+        // El costo unitario (c==2) es EDITABLE: el precio lo pone el proveedor; el
+        // costo promedio solo se prellena como sugerencia (RF-COM-02).
         modeloLineas = new DefaultTableModel(new Object[]{"Producto", "Cant.", "Costo unit.", "Subtotal", ""}, 0) {
-            @Override public boolean isCellEditable(int r, int c) { return c == 0 || c == 1; }
+            @Override public boolean isCellEditable(int r, int c) { return c == 0 || c == 1 || c == 2; }
         };
         tablaLineas = new JTable(modeloLineas);
         Componentes.estilizarTabla(tablaLineas);
@@ -273,7 +278,19 @@ public class OrdenCompraEditorDialog extends JDialog {
 
         javax.swing.table.DefaultTableCellRenderer der = new javax.swing.table.DefaultTableCellRenderer();
         der.setHorizontalAlignment(SwingConstants.RIGHT);
-        for (int c = 1; c <= 3; c++) tablaLineas.getColumnModel().getColumn(c).setCellRenderer(der);
+        for (int c = 1; c <= 2; c++) tablaLineas.getColumnModel().getColumn(c).setCellRenderer(der);
+        // Subtotal: "—" en burdeos marca la fila inválida (cantidad o costo).
+        javax.swing.table.DefaultTableCellRenderer derSub = new javax.swing.table.DefaultTableCellRenderer() {
+            @Override public Component getTableCellRendererComponent(JTable t, Object v,
+                    boolean sel, boolean foc, int fila, int col) {
+                super.getTableCellRendererComponent(t, v, sel, foc, fila, col);
+                setForeground("—".equals(String.valueOf(v))
+                    ? GalaxTheme.ACCION_PRIMARIA : GalaxTheme.TEXTO_PRINCIPAL);
+                return this;
+            }
+        };
+        derSub.setHorizontalAlignment(SwingConstants.RIGHT);
+        tablaLineas.getColumnModel().getColumn(3).setCellRenderer(derSub);
         javax.swing.table.DefaultTableCellRenderer cen = new javax.swing.table.DefaultTableCellRenderer();
         cen.setHorizontalAlignment(SwingConstants.CENTER);
         cen.setForeground(GalaxTheme.TEXTO_TERCIARIO);
@@ -281,6 +298,16 @@ public class OrdenCompraEditorDialog extends JDialog {
 
         modeloLineas.addTableModelListener(e -> {
             if (e.getType() != TableModelEvent.UPDATE || recalculando) return;
+            // Cambió el producto de la fila → re-sugerir su costo promedio como costo.
+            if (e.getColumn() == 0 && e.getFirstRow() >= 0) {
+                Producto p = productosPorNombre.get(String.valueOf(
+                    modeloLineas.getValueAt(e.getFirstRow(), 0)));
+                if (p != null) {
+                    recalculando = true;
+                    modeloLineas.setValueAt(textoCosto(p.getCostoPromedio()), e.getFirstRow(), 2);
+                    recalculando = false;
+                }
+            }
             recalcular();
         });
         tablaLineas.addMouseListener(new MouseAdapter() {
@@ -310,7 +337,7 @@ public class OrdenCompraEditorDialog extends JDialog {
         btnCancelar.addActionListener(e -> dispose());
         JButton btnBorrador = GalaxTheme.botonSecundario("Guardar borrador");
         btnBorrador.addActionListener(e -> guardarBorrador(false));
-        JButton btnEnviar = GalaxTheme.botonPrimario("Enviar a aprobación");
+        JButton btnEnviar = GalaxTheme.botonPrimario("Enviar");
         btnEnviar.addActionListener(e -> guardarBorrador(true));
         p.add(btnCancelar);
         p.add(btnBorrador);
@@ -323,7 +350,8 @@ public class OrdenCompraEditorDialog extends JDialog {
     private void agregarLinea() {
         if (productosPorNombre.isEmpty()) { labelError.setText("No hay productos activos en el catálogo."); return; }
         String primero = productosPorNombre.keySet().iterator().next();
-        modeloLineas.addRow(new Object[]{primero, 1, "", "", "✕"});
+        modeloLineas.addRow(new Object[]{primero, 1,
+            textoCosto(productosPorNombre.get(primero).getCostoPromedio()), "", "✕"});
         recalcular();
     }
 
@@ -332,31 +360,38 @@ public class OrdenCompraEditorDialog extends JDialog {
             Producto p = productosPorId.get(d.getIdProducto());
             modeloLineas.addRow(new Object[]{
                 p != null ? p.getNombre() : "Producto " + d.getIdProducto(),
-                d.getCantidad(), "", "", "✕"});
+                d.getCantidad(), textoCosto(d.getCostoUnitario()), "", "✕"});
         }
     }
 
-    /** Recalcula costo unitario (costo promedio de referencia), subtotales, total y aviso. */
+    /**
+     * Recalcula subtotales, total y aviso con el costo DIGITADO en cada línea, y
+     * marca las filas inválidas (cantidad < 1 o costo <= 0) en vez de ignorarlas:
+     * el subtotal muestra "—" en burdeos y el guardado queda bloqueado.
+     */
     private void recalcular() {
         recalculando = true;
         try {
             BigDecimal total = BigDecimal.ZERO;
+            filasInvalidas.clear();
             for (int i = 0; i < modeloLineas.getRowCount(); i++) {
                 Producto p = productosPorNombre.get(String.valueOf(modeloLineas.getValueAt(i, 0)));
                 int cant = parseCantidad(modeloLineas.getValueAt(i, 1));
-                if (p == null || cant <= 0) {
-                    modeloLineas.setValueAt("—", i, 2);
+                BigDecimal costo = parseCosto(modeloLineas.getValueAt(i, 2));
+                if (p == null || cant <= 0 || costo == null || costo.signum() <= 0) {
                     modeloLineas.setValueAt("—", i, 3);
+                    filasInvalidas.add(i);
                     continue;
                 }
-                BigDecimal costo = p.getCostoPromedio().signum() > 0 ? p.getCostoPromedio() : BigDecimal.ONE;
                 BigDecimal subtotal = costo.multiply(BigDecimal.valueOf(cant));
-                modeloLineas.setValueAt(Fmt.dec(costo), i, 2);
                 modeloLineas.setValueAt(Fmt.dec(subtotal), i, 3);
                 total = total.add(subtotal);
             }
             lblTotal.setText(Fmt.soles(total));
             pintarAviso(total);
+            labelError.setText(filasInvalidas.isEmpty() ? " "
+                : "Fila " + (filasInvalidas.iterator().next() + 1)
+                  + ": cantidad (mínimo 1) o costo unitario (> 0) inválido.");
         } finally {
             recalculando = false;
         }
@@ -375,7 +410,8 @@ public class OrdenCompraEditorDialog extends JDialog {
             panelAviso.setBackground(GalaxTheme.FONDO_ALTERNO);
             lblAviso.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
             lblAviso.setText("<html>Dentro del umbral de aprobación (S/ " + umbral.setScale(2)
-                + "): al enviarla se aprobará automáticamente. Precio de referencia: costo promedio actual.</html>");
+                + "): al enviarla se aprobará automáticamente. El costo unitario es el pactado "
+                + "con el proveedor (se sugiere el costo promedio).</html>");
         }
     }
 
@@ -403,6 +439,20 @@ public class OrdenCompraEditorDialog extends JDialog {
         catch (Exception e) { return 0; }
     }
 
+    /** Costo digitado en la celda, o null si no es un número válido. */
+    private BigDecimal parseCosto(Object v) {
+        try { return new BigDecimal(String.valueOf(v).trim().replace(",", ".")); }
+        catch (Exception e) { return null; }
+    }
+
+    /** Texto editable de un costo: sin ceros de cola y con 2 decimales mínimos. */
+    private static String textoCosto(BigDecimal c) {
+        if (c == null || c.signum() <= 0) return "";
+        BigDecimal limpio = c.stripTrailingZeros();
+        if (limpio.scale() < 2) limpio = limpio.setScale(2);
+        return limpio.toPlainString();
+    }
+
     // ── Guardar / Enviar ─────────────────────────────────────────────────────
 
     /** Guarda el borrador y, si enviar=true, lo somete a la regla del umbral. */
@@ -411,13 +461,20 @@ public class OrdenCompraEditorDialog extends JDialog {
         Proveedor prov = (Proveedor) cboProveedor.getSelectedItem();
         if (prov == null) { labelError.setText("Seleccione un proveedor."); return; }
 
-        List<int[]> lineas = new ArrayList<>();
+        recalcular();   // estado de validez con lo último digitado
+        if (!filasInvalidas.isEmpty()) {
+            labelError.setText("Corrija la fila " + (filasInvalidas.iterator().next() + 1)
+                + " antes de guardar: cantidad mínima 1 y costo unitario mayor a 0.");
+            return;
+        }
+        List<ComprasController.LineaOC> lineas = new ArrayList<>();
         for (int i = 0; i < modeloLineas.getRowCount(); i++) {
             Producto p = productosPorNombre.get(String.valueOf(modeloLineas.getValueAt(i, 0)));
             int cant = parseCantidad(modeloLineas.getValueAt(i, 1));
-            if (p != null && cant > 0) lineas.add(new int[]{p.getId(), cant});
+            BigDecimal costo = parseCosto(modeloLineas.getValueAt(i, 2));
+            lineas.add(new ComprasController.LineaOC(p.getId(), cant, costo));
         }
-        if (lineas.isEmpty()) { labelError.setText("Agregue al menos una línea con cantidad válida."); return; }
+        if (lineas.isEmpty()) { labelError.setText("Agregue al menos una línea."); return; }
 
         Integer idExistente = borrador != null ? borrador.getId() : null;
         ResultadoCompras res = ComprasController.guardarBorrador(token, idExistente, prov.getId(), lineas);

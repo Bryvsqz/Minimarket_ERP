@@ -106,6 +106,25 @@ public class OrdenCompraDAO extends BaseDAO {
         }
     }
 
+    /** Anula la OC dejando el motivo (y quién anuló) en 'observacion'. */
+    public void anular(Connection conn, int idOrden, String observacion) throws SQLException {
+        String sql = "UPDATE orden_compra SET estado='ANULADA', observacion=? WHERE id_orden=?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, observacion);
+            ps.setInt(2, idOrden);
+            ps.executeUpdate();
+        }
+    }
+
+    /** Elimina físicamente un BORRADOR; el detalle cae por ON DELETE CASCADE. */
+    public void eliminar(Connection conn, int idOrden) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "DELETE FROM orden_compra WHERE id_orden=?")) {
+            ps.setInt(1, idOrden);
+            ps.executeUpdate();
+        }
+    }
+
     /** Registra la resolución del Gerente (aprobación o rechazo). */
     public void registrarResolucion(Connection conn, int idOrden,
             String nuevoEstado, int idGerente, String observacion) throws SQLException {

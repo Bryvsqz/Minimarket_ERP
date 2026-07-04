@@ -271,8 +271,10 @@ public final class ExportadorErp {
     /**
      * Pide destino y formato (CSV/PDF) con un JFileChooser, exporta y ofrece
      * abrir el archivo. Punto de entrada usado por todos los botones "Exportar".
+     *
+     * @return true si el documento se generó (false si el usuario canceló o falló)
      */
-    public static void exportarDesde(java.awt.Component padre, String nombreBase, Doc doc) {
+    public static boolean exportarDesde(java.awt.Component padre, String nombreBase, Doc doc) {
         javax.swing.JFileChooser chooser = new javax.swing.JFileChooser();
         chooser.setDialogTitle("Exportar " + doc.titulo);
         chooser.setSelectedFile(new File(nombreBase + ".pdf"));
@@ -284,7 +286,7 @@ public final class ExportadorErp {
         chooser.setFileFilter(fPdf);
 
         int op = chooser.showSaveDialog(padre);
-        if (op != javax.swing.JFileChooser.APPROVE_OPTION) return;
+        if (op != javax.swing.JFileChooser.APPROVE_OPTION) return false;
 
         boolean comoPdf = chooser.getFileFilter() == fPdf;
         try {
@@ -295,10 +297,12 @@ public final class ExportadorErp {
                 "Exportación completa", javax.swing.JOptionPane.YES_NO_OPTION,
                 javax.swing.JOptionPane.INFORMATION_MESSAGE);
             if (abrir == javax.swing.JOptionPane.YES_OPTION) java.awt.Desktop.getDesktop().open(destino);
+            return true;
         } catch (Exception e) {
             javax.swing.JOptionPane.showMessageDialog(padre,
                 "No se pudo generar el documento: " + e.getMessage(),
                 "Error", javax.swing.JOptionPane.ERROR_MESSAGE);
+            return false;
         }
     }
 }
