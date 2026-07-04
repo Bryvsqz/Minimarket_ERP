@@ -447,7 +447,9 @@ public class ComprasController {
      *      costo promedio, crea lote si perecible, registra movimiento_stock,
      *      actualiza cantidad_recibida en detalle_oc.
      *   3. Actualiza estado de la OC (RECIBIDA_PARCIAL / RECIBIDA_TOTAL).
-     *   4. Si el proveedor es a crédito: crea cuenta_por_pagar.
+     *   4. Crea la cuenta_por_pagar por el monto de LO RECIBIDO en esta recepción
+     *      (también en parciales). Crédito → PENDIENTE; contado → auto-pagada
+     *      (pago EFECTIVO inmediato: el egreso queda en el flujo de caja solo).
      *
      * @param lineasRecepcion cada int[] = {idDetallOC, idProducto, cantidadRecibida,
      *                                      esPerecible(1/0), (si perecible: numeroLote, fechaVencStr)}
@@ -487,6 +489,7 @@ public class ComprasController {
                 recDAO.crear(conn, rec);
 
                 int totalRecibido = 0;
+                BigDecimal montoRecibido = BigDecimal.ZERO;
                 for (LineaRecepcion lr : lineas) {
                     if (lr.cantidadRecibida <= 0) continue;
                     Producto prod = prodDAO.buscarPorId(conn, lr.idProducto);
@@ -511,7 +514,10 @@ public class ComprasController {
                     // 2c. Actualizar cantidad_recibida en detalle_oc
                     docDAO.incrementarCantidadRecibida(conn, lr.idDetalleOC, lr.cantidadRecibida);
                     totalRecibido += lr.cantidadRecibida;
+                    montoRecibido = montoRecibido.add(
+                        lr.costoUnitario.multiply(BigDecimal.valueOf(lr.cantidadRecibida)));
                 }
+                montoRecibido = montoRecibido.setScale(2, java.math.RoundingMode.HALF_UP);
 
                 // 3. Estado de la OC: ¿todas las líneas completas?
                 List<DetalleOrdenCompra> detalles = docDAO.listarPorOrden(conn, idOrden);
@@ -519,20 +525,44 @@ public class ComprasController {
                 String nuevoEstadoOC = total ? OrdenCompra.RECIBIDA_TOTAL : OrdenCompra.RECIBIDA_PARCIAL;
                 ocDAO.actualizarEstado(conn, idOrden, nuevoEstadoOC);
 
-                // 4. Cuenta por pagar si es a crédito y la OC quedó RECIBIDA_TOTAL
+                // 4. Obligación de pago por LO RECIBIDO en ESTA recepción (RF-COM-04):
+                //    cada recepción (parcial o total) genera su propia CxP por el monto
+                //    efectivamente recibido. Crédito → queda PENDIENTE hasta pagarla;
+                //    contado → se auto-paga aquí mismo, de modo que el egreso entra al
+                //    flujo de caja (tabla 'pago') sin ningún registro manual.
                 Proveedor prov = provDAO.buscarPorId(conn, oc.getIdProveedor());
-                if (total && prov != null && prov.getCondicionPago().equals(Proveedor.COND_CREDITO)) {
+                String notaDinero = "";
+                if (montoRecibido.signum() > 0 && prov != null) {
+                    boolean contado = !prov.getCondicionPago().equals(Proveedor.COND_CREDITO);
+                    LocalDate fechaRecep = fechaRecepcion != null
+                        ? fechaRecepcion.toLocalDate() : LocalDate.now();
                     CuentaPorPagar cxp = new CuentaPorPagar();
                     cxp.setIdOrden(idOrden);
                     cxp.setIdRecepcion(rec.getId());
-                    cxp.setMonto(oc.getTotal());
-                    cxp.setSaldo(oc.getTotal());
-                    LocalDate venc = fechaVencimientoCxP != null ? fechaVencimientoCxP : LocalDate.now().plusDays(30);
-                    cxp.setFechaVencimiento(venc);
+                    cxp.setMonto(montoRecibido);
+                    cxp.setSaldo(montoRecibido);
+                    cxp.setFechaEmision(fechaRecep);
+                    cxp.setFechaVencimiento(contado ? fechaRecep
+                        : (fechaVencimientoCxP != null ? fechaVencimientoCxP : LocalDate.now().plusDays(30)));
                     cxpDAO.crear(conn, cxp);
+
+                    if (contado) {
+                        Pago pago = new Pago();
+                        pago.setIdCxp(cxp.getId());
+                        pago.setMonto(montoRecibido);
+                        pago.setMetodo(Pago.EFECTIVO);
+                        pago.setFecha(fechaRecep);
+                        pago.setIdUsuario(usuario.getId());
+                        pagoDAO.crear(conn, pago);
+                        cxpDAO.registrarPago(conn, cxp.getId(), montoRecibido);
+                        notaDinero = " Egreso al contado registrado: S/ " + montoRecibido + ".";
+                    } else {
+                        notaDinero = " CxP generada por S/ " + montoRecibido + ".";
+                    }
                 }
 
-                return ResultadoCompras.ok("Recepción registrada (" + totalRecibido + " u.) — OC queda en " + nuevoEstadoOC + ".", rec);
+                return ResultadoCompras.ok("Recepción registrada (" + totalRecibido + " u.) — OC queda en "
+                    + nuevoEstadoOC + "." + notaDinero, rec);
             });
         } catch (Exception e) {
             // La validación de la entrada de stock llega envuelta: recuperar el mensaje limpio.

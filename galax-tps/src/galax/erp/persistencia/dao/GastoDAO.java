@@ -58,6 +58,18 @@ public class GastoDAO extends BaseDAO {
         }
     }
 
+    /** true si ya existe un gasto de esa categoría con esa descripción exacta
+     *  (dedup de los gastos generados automáticamente, p. ej. "Planilla 2026-07"). */
+    public boolean existePorDescripcion(Connection conn, String categoria, String descripcion)
+            throws SQLException {
+        String sql = "SELECT 1 FROM gasto WHERE categoria = ? AND descripcion = ? LIMIT 1";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, categoria);
+            ps.setString(2, descripcion);
+            try (ResultSet rs = ps.executeQuery()) { return rs.next(); }
+        }
+    }
+
     /** Total de gastos del período (todas las categorías). */
     public java.math.BigDecimal totalPorPeriodo(Connection conn, String periodo) throws SQLException {
         String sql = "SELECT COALESCE(SUM(monto), 0) FROM gasto WHERE TO_CHAR(fecha, 'YYYY-MM') = ?";

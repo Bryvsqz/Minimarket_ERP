@@ -46,6 +46,7 @@ public class RrhhController {
     private static final AsistenciaDAO asistenciaDAO = new AsistenciaDAO();
     private static final PlanillaDAO   planillaDAO   = new PlanillaDAO();
     private static final EvaluacionDAO evaluacionDAO = new EvaluacionDAO();
+    private static final GastoDAO      gastoDAO      = new GastoDAO();   // gasto PERSONAL al pagar planilla
 
     // ── Períodos ─────────────────────────────────────────────────────────────
 
@@ -308,6 +309,12 @@ public class RrhhController {
         }
     }
 
+    /**
+     * Marca la planilla como PAGADA y registra AUTOMÁTICAMENTE el gasto PERSONAL
+     * por el total neto (descripción "Planilla YYYY-MM") en la misma transacción,
+     * para que el pago de sueldos entre solo al flujo de caja (RF-FIN-02/03).
+     * Re-marcar una planilla ya pagada no duplica el gasto.
+     */
     public static ResultadoRRHH marcarPlanillaPagada(String token, int idPlanilla) {
         if (!GestorSesion.esValido(token))
             return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO, "Sesión inválida.");
@@ -315,8 +322,31 @@ public class RrhhController {
             return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO,
                 "Solo el Administrador puede marcar la planilla como pagada.");
         try {
+            int idUsuario = GestorSesion.getUsuario(token).getId();
             return BaseDAO.enTransaccion(conn -> {
+                Planilla p = planillaDAO.buscarPorId(conn, idPlanilla);
+                if (p == null)
+                    return ResultadoRRHH.error(ResultadoRRHH.Estado.DATO_INVALIDO,
+                        "Planilla no encontrada.");
+                if (Planilla.PAGADA.equals(p.getEstado()))
+                    return ResultadoRRHH.error(ResultadoRRHH.Estado.CONFLICTO,
+                        "La planilla " + p.getPeriodo() + " ya está marcada como PAGADA.");
+
                 planillaDAO.marcarPagada(conn, idPlanilla);
+
+                String descripcion = "Planilla " + p.getPeriodo();
+                boolean conMonto = p.getTotalNeto() != null && p.getTotalNeto().signum() > 0;
+                if (conMonto && !gastoDAO.existePorDescripcion(conn, "PERSONAL", descripcion)) {
+                    Gasto g = new Gasto();
+                    g.setCategoria("PERSONAL");
+                    g.setMonto(p.getTotalNeto());
+                    g.setFecha(LocalDate.now());
+                    g.setDescripcion(descripcion);
+                    g.setIdUsuario(idUsuario);
+                    gastoDAO.crear(conn, g);
+                    return ResultadoRRHH.ok("Planilla marcada como PAGADA. Gasto PERSONAL registrado: S/ "
+                        + p.getTotalNeto() + " (" + descripcion + ").");
+                }
                 return ResultadoRRHH.ok("Planilla marcada como PAGADA.");
             });
         } catch (Exception ex) {

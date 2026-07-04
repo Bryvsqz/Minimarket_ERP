@@ -101,21 +101,28 @@ public class FinanzasDAO extends BaseDAO {
     // ── Flujo de caja (RF-FIN-03) ─────────────────────────────────────────────
 
     /**
-     * Ingresos por ventas del período, desglosados por método de pago.
-     * Agrupa EFECTIVO vs. YAPE/PLIN (tratados como transferencia digital).
+     * Ingresos NETOS por ventas del período, desglosados por método de pago.
+     * Agrupa EFECTIVO vs. YAPE/PLIN (tratados como transferencia digital) y RESTA
+     * las devoluciones tipo REEMBOLSO (dinero que salió de caja), atribuidas por
+     * la fecha de la devolución y al método de pago de la venta original — así
+     * Finanzas cuadra con el arqueo del cierre de caja.
      * Devuelve filas: [metodo_normalizado(String), total(BigDecimal)]
      *   metodo_normalizado: 'EFECTIVO' o 'DIGITAL'
      */
     public List<Object[]> ingresosPorMetodo(Connection conn, String periodo) throws SQLException {
-        String sql = "SELECT " +
-                     "  CASE WHEN metodo_pago = 'EFECTIVO' THEN 'EFECTIVO' ELSE 'DIGITAL' END AS metodo, " +
-                     "  COALESCE(SUM(total), 0) AS total " +
-                     "FROM venta " +
-                     "WHERE estado = 'COBRADA' AND TO_CHAR(fecha_hora, 'YYYY-MM') = ? " +
-                     "GROUP BY metodo " +
-                     "ORDER BY metodo";
+        String sql = "SELECT metodo, COALESCE(SUM(total), 0) AS total FROM ( " +
+                     "  SELECT CASE WHEN metodo_pago = 'EFECTIVO' THEN 'EFECTIVO' ELSE 'DIGITAL' END AS metodo, " +
+                     "         total " +
+                     "  FROM venta WHERE estado = 'COBRADA' AND TO_CHAR(fecha_hora, 'YYYY-MM') = ? " +
+                     "  UNION ALL " +
+                     "  SELECT CASE WHEN v.metodo_pago = 'EFECTIVO' THEN 'EFECTIVO' ELSE 'DIGITAL' END, " +
+                     "         -d.monto_devolver " +
+                     "  FROM devolucion d JOIN venta v ON v.id_venta = d.id_venta_original " +
+                     "  WHERE d.tipo_resolucion = 'REEMBOLSO' AND TO_CHAR(d.fecha_hora, 'YYYY-MM') = ? " +
+                     ") t GROUP BY metodo ORDER BY metodo";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, periodo);
+            ps.setString(2, periodo);
             try (ResultSet rs = ps.executeQuery()) {
                 List<Object[]> lista = new ArrayList<>();
                 while (rs.next())
@@ -126,19 +133,24 @@ public class FinanzasDAO extends BaseDAO {
     }
 
     /**
-     * Ingresos por ventas de UN DÍA, desglosados por método (EFECTIVO/DIGITAL).
+     * Ingresos NETOS por ventas de UN DÍA, desglosados por método (EFECTIVO/DIGITAL),
+     * restando los REEMBOLSOS del día (mismo criterio que ingresosPorMetodo).
      * Para el KPI "Caja del día" del dashboard del Gerente.
      */
     public List<Object[]> ingresosPorMetodoDia(Connection conn, java.time.LocalDate fecha) throws SQLException {
-        String sql = "SELECT " +
-                     "  CASE WHEN metodo_pago = 'EFECTIVO' THEN 'EFECTIVO' ELSE 'DIGITAL' END AS metodo, " +
-                     "  COALESCE(SUM(total), 0) AS total " +
-                     "FROM venta " +
-                     "WHERE estado = 'COBRADA' AND fecha_hora::date = ? " +
-                     "GROUP BY metodo " +
-                     "ORDER BY metodo";
+        String sql = "SELECT metodo, COALESCE(SUM(total), 0) AS total FROM ( " +
+                     "  SELECT CASE WHEN metodo_pago = 'EFECTIVO' THEN 'EFECTIVO' ELSE 'DIGITAL' END AS metodo, " +
+                     "         total " +
+                     "  FROM venta WHERE estado = 'COBRADA' AND fecha_hora::date = ? " +
+                     "  UNION ALL " +
+                     "  SELECT CASE WHEN v.metodo_pago = 'EFECTIVO' THEN 'EFECTIVO' ELSE 'DIGITAL' END, " +
+                     "         -d.monto_devolver " +
+                     "  FROM devolucion d JOIN venta v ON v.id_venta = d.id_venta_original " +
+                     "  WHERE d.tipo_resolucion = 'REEMBOLSO' AND d.fecha_hora::date = ? " +
+                     ") t GROUP BY metodo ORDER BY metodo";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setDate(1, java.sql.Date.valueOf(fecha));
+            ps.setDate(2, java.sql.Date.valueOf(fecha));
             try (ResultSet rs = ps.executeQuery()) {
                 List<Object[]> lista = new ArrayList<>();
                 while (rs.next())
@@ -169,12 +181,16 @@ public class FinanzasDAO extends BaseDAO {
         }
     }
 
-    /** Total de ingresos por ventas COBRADAS del período. */
+    /** Total de ingresos NETOS del período: ventas COBRADAS − reembolsos del período. */
     public BigDecimal totalIngresos(Connection conn, String periodo) throws SQLException {
-        String sql = "SELECT COALESCE(SUM(total), 0) FROM venta " +
-                     "WHERE estado = 'COBRADA' AND TO_CHAR(fecha_hora, 'YYYY-MM') = ?";
+        String sql = "SELECT " +
+                     "  COALESCE((SELECT SUM(total) FROM venta " +
+                     "            WHERE estado = 'COBRADA' AND TO_CHAR(fecha_hora, 'YYYY-MM') = ?), 0) " +
+                     "- COALESCE((SELECT SUM(monto_devolver) FROM devolucion " +
+                     "            WHERE tipo_resolucion = 'REEMBOLSO' AND TO_CHAR(fecha_hora, 'YYYY-MM') = ?), 0)";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, periodo);
+            ps.setString(2, periodo);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
                 return rs.getBigDecimal(1);
@@ -205,14 +221,24 @@ public class FinanzasDAO extends BaseDAO {
         }
     }
 
-    /** Ingresos por ventas COBRADAS en el rango [desde, hasta). */
+    /**
+     * Ingresos NETOS en el rango [desde, hasta): ventas COBRADAS más los REEMBOLSOS
+     * como montos negativos (en la fecha de la devolución), para que la serie del
+     * dashboard refleje lo que realmente entró a caja.
+     */
     public List<PuntoFlujo> puntosIngresos(Connection conn, java.time.LocalDateTime desde,
                                            java.time.LocalDateTime hasta) throws SQLException {
         String sql = "SELECT fecha_hora, total FROM venta " +
-                     "WHERE estado = 'COBRADA' AND fecha_hora >= ? AND fecha_hora < ? ORDER BY fecha_hora";
+                     "WHERE estado = 'COBRADA' AND fecha_hora >= ? AND fecha_hora < ? " +
+                     "UNION ALL " +
+                     "SELECT fecha_hora, -monto_devolver FROM devolucion " +
+                     "WHERE tipo_resolucion = 'REEMBOLSO' AND fecha_hora >= ? AND fecha_hora < ? " +
+                     "ORDER BY 1";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setTimestamp(1, java.sql.Timestamp.valueOf(desde));
             ps.setTimestamp(2, java.sql.Timestamp.valueOf(hasta));
+            ps.setTimestamp(3, java.sql.Timestamp.valueOf(desde));
+            ps.setTimestamp(4, java.sql.Timestamp.valueOf(hasta));
             try (ResultSet rs = ps.executeQuery()) {
                 List<PuntoFlujo> lista = new ArrayList<>();
                 while (rs.next())

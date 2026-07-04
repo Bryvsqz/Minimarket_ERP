@@ -197,7 +197,9 @@ public class RecepcionMercaderiaDialog extends JDialog {
         panelInfo.setAlignmentX(Component.LEFT_ALIGNMENT);
         panelInfo.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
         String infoTxt = "Al confirmar se recalcula el costo promedio de los productos recibidos."
-            + (esCredito() ? " Proveedor a crédito: se generará una cuenta por pagar (vence en 30 días)." : "");
+            + (esCredito()
+                ? " Proveedor a crédito: se generará una cuenta por pagar por lo recibido (vence en 30 días)."
+                : " Proveedor al contado: se registrará el egreso por el monto recibido.");
         JLabel lblInfo = new JLabel("<html>" + infoTxt + "</html>");
         lblInfo.setFont(GalaxTheme.FUENTE_CAPTION);
         lblInfo.setForeground(LABEL);
