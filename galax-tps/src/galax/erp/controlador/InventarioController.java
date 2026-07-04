@@ -310,6 +310,7 @@ public class InventarioController {
                 "El motivo de la baja es obligatorio.");
         try {
             Usuario usuario = GestorSesion.getUsuario(token);
+            String m = motivo.toUpperCase().trim();
             return BaseDAO.enTransaccion(conn -> {
                 Producto p = prodDAO.buscarPorId(conn, idProducto);
                 if (p == null)
@@ -319,14 +320,28 @@ public class InventarioController {
                     return ResultadoInventario.error(ResultadoInventario.Estado.DATO_INVALIDO,
                         "Stock insuficiente (disponible: " + p.getStock() + ").");
 
+                // Motivo vs. lote, en ambos sentidos (RF-INV-03): "Vencido" solo si el
+                // lote está vencido; "Dañado"/"Merma" no sobre lotes ya vencidos.
+                Lote loteBaja = idLote != null ? loteDAO.buscarPorId(conn, idLote) : null;
+                if (idLote != null && loteBaja == null)
+                    return ResultadoInventario.error(ResultadoInventario.Estado.NO_ENCONTRADO,
+                        "Lote no encontrado.");
+                boolean loteVencido = loteBaja != null
+                    && loteBaja.getFechaVencimiento().isBefore(LocalDate.now());
+                if (BajaInventario.VENCIDO.equals(m) && !loteVencido)
+                    return ResultadoInventario.error(ResultadoInventario.Estado.DATO_INVALIDO,
+                        "El motivo \"Vencido\" solo aplica sobre un lote ya vencido.");
+                if (!BajaInventario.VENCIDO.equals(m) && loteVencido)
+                    return ResultadoInventario.error(ResultadoInventario.Estado.DATO_INVALIDO,
+                        "Ese lote está vencido: use el motivo \"Vencido\".");
+
                 int stockAnterior = p.getStock();
 
                 // Descontar stock del lote si viene de uno
                 if (idLote != null) {
                     loteDAO.descontarStock(conn, idLote, cantidad);
                     // Marcar lote como agotado si quedó en 0
-                    Lote l = loteDAO.buscarPorId(conn, idLote);
-                    if (l != null && l.getStockLote() == 0)
+                    if (loteBaja.getStockLote() - cantidad <= 0)
                         loteDAO.actualizarEstado(conn, idLote, Lote.ESTADO_AGOTADO);
                 }
 

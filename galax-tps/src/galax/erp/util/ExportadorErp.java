@@ -269,8 +269,9 @@ public final class ExportadorErp {
     // ── Diálogo de exportación (JFileChooser + apertura) ─────────────────────
 
     /**
-     * Pide destino y formato (CSV/PDF) con un JFileChooser, exporta y ofrece
-     * abrir el archivo. Punto de entrada usado por todos los botones "Exportar".
+     * Pide destino y formato (CSV/PDF) con un JFileChooser, exporta y abre el
+     * archivo directamente (sin preguntar). Punto de entrada usado por todos
+     * los botones "Exportar".
      *
      * @return true si el documento se generó (false si el usuario canceló o falló)
      */
@@ -292,11 +293,7 @@ public final class ExportadorErp {
         try {
             File destino = comoPdf ? exportarPdf(doc, chooser.getSelectedFile())
                                     : exportarCsv(doc, chooser.getSelectedFile());
-            int abrir = javax.swing.JOptionPane.showConfirmDialog(padre,
-                "Documento generado: " + destino.getName() + "\n¿Abrirlo ahora?",
-                "Exportación completa", javax.swing.JOptionPane.YES_NO_OPTION,
-                javax.swing.JOptionPane.INFORMATION_MESSAGE);
-            if (abrir == javax.swing.JOptionPane.YES_OPTION) java.awt.Desktop.getDesktop().open(destino);
+            java.awt.Desktop.getDesktop().open(destino);
             return true;
         } catch (Exception e) {
             javax.swing.JOptionPane.showMessageDialog(padre,

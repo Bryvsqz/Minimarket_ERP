@@ -48,6 +48,8 @@ public class RecepcionMercaderiaDialog extends JDialog {
     private static final Color VERDE_BG = new Color(0xE6, 0xF2, 0xEB);
     private static final Color VERDE_FG = new Color(0x1F, 0x6B, 0x3B);
     private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    /** Formato fijo del número de lote: L-AAAA-NNN (ej. L-2026-001). */
+    private static final String FORMATO_LOTE = "^L-\\d{4}-\\d{3}$";
 
     private final String token;
     private final OrdenCompra oc;
@@ -71,7 +73,7 @@ public class RecepcionMercaderiaDialog extends JDialog {
         this.detalles  = ComprasController.listarDetallesOrden(token, oc.getId());
         this.productos = InventarioController.listarProductos(token);
 
-        setSize(640, Math.min(620, 330 + detalles.size() * 46));
+        setSize(640, Math.max(470, Math.min(620, 330 + detalles.size() * 46)));
         setResizable(false);
         setLocationRelativeTo(owner);
         getContentPane().setBackground(GalaxTheme.FONDO_PANEL);
@@ -294,7 +296,7 @@ public class RecepcionMercaderiaDialog extends JDialog {
             if (esPerecible) {
                 txtLote[i] = new JTextField();
                 txtLote[i].setFont(GalaxTheme.FUENTE_CAPTION);
-                txtLote[i].putClientProperty("JTextField.placeholderText", "N° lote");
+                txtLote[i].putClientProperty("JTextField.placeholderText", "L-2026-001");
                 txtVenc[i] = new JTextField();
                 txtVenc[i].setFont(GalaxTheme.FUENTE_CAPTION);
                 txtVenc[i].putClientProperty("JTextField.placeholderText", "dd/MM/yyyy");
@@ -411,6 +413,11 @@ public class RecepcionMercaderiaDialog extends JDialog {
                 String strVenc = txtVenc[i].getText().trim();
                 if (numeroLote.isEmpty() || strVenc.isEmpty()) {
                     labelError.setText(nombreDe(d) + " es perecible: requiere n° de lote y vencimiento.");
+                    return;
+                }
+                if (!numeroLote.matches(FORMATO_LOTE)) {
+                    labelError.setText("N° de lote inválido en " + nombreDe(d)
+                        + ". Formato: L-AAAA-NNN (ej. L-2026-001).");
                     return;
                 }
                 try { fechaVenc = LocalDate.parse(strVenc, FMT); }

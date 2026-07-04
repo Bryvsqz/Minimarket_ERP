@@ -306,7 +306,23 @@ public class BajaRegistroDialog extends JDialog {
 
         Integer idLote = null;
         ItemLote item = (ItemLote) cmbLote.getSelectedItem();
+        boolean loteVencido = item != null && item.lote != null
+            && item.lote.getFechaVencimiento().isBefore(LocalDate.now());
         if (item != null && item.lote != null) idLote = item.lote.getId();
+
+        // Motivo vs. lote, en ambos sentidos (feedback inmediato antes de ir al controlador).
+        if (BajaInventario.VENCIDO.equals(motivoSel) && !loteVencido) {
+            JOptionPane.showMessageDialog(this,
+                "El motivo \"Vencido\" solo aplica sobre un lote ya vencido.",
+                "Baja de inventario", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        if (!BajaInventario.VENCIDO.equals(motivoSel) && loteVencido) {
+            JOptionPane.showMessageDialog(this,
+                "Ese lote está vencido: use el motivo \"Vencido\".",
+                "Baja de inventario", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
 
         ResultadoInventario r = InventarioController.registrarBaja(
             token, productoActual.getId(), idLote, cantidad, motivoSel);
