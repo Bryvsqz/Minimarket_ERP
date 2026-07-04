@@ -15,12 +15,13 @@ import java.util.List;
 /**
  * ProductoEditorDialog — alta/edición de un producto del catálogo (Núcleo). Estilo de
  * los mockups (barra de acento burdeos, campos etiquetados, pie con Cancelar/Guardar),
- * coherente con PromocionEditorDialog / IngresoMercaderiaDialog. Reemplaza el antiguo
- * formulario JOptionPane.
+ * coherente con PromocionEditorDialog. Reemplaza el antiguo formulario JOptionPane.
  *
  * En edición el código de barras se muestra en solo lectura (la actualización del ERP
- * no lo cambia). El estado (ACTIVO/INACTIVO) no se toca aquí: se alterna con doble clic
- * en la tabla del catálogo.
+ * no lo cambia). El costo promedio también es de solo lectura: es un dato DERIVADO que
+ * se recalcula en cada recepción de OC (InventarioController.aplicarEntradaStock).
+ * El estado (ACTIVO/INACTIVO) no se toca aquí: se alterna con doble clic en la tabla
+ * del catálogo.
  */
 public class ProductoEditorDialog extends JDialog {
 
@@ -98,6 +99,10 @@ public class ProductoEditorDialog extends JDialog {
         } else {
             txtCosto.setText("0.00");
         }
+        // Dato derivado: el costo promedio se recalcula solo en la recepción de OC.
+        txtCosto.setEditable(false);
+        txtCosto.setBackground(GalaxTheme.FONDO_ALTERNO);
+        txtCosto.setToolTipText("Dato derivado: se recalcula en cada recepción de mercadería.");
         fila.add(bloque("Precio venta (S/) *", txtPrecio));
         fila.add(bloque("Costo promedio (S/)", txtCosto));
         cuerpo.add(fila);
@@ -140,16 +145,17 @@ public class ProductoEditorDialog extends JDialog {
         String nombre = txtNombre.getText().trim();
         ItemCat cat = (ItemCat) cmbCategoria.getSelectedItem();
         if (cat == null) { avisar("Seleccione una categoría."); return; }
-        BigDecimal precio, costo;
+        BigDecimal precio;
         int stockMin;
         try {
             precio = new BigDecimal(txtPrecio.getText().trim());
-            costo = txtCosto.getText().isBlank() ? BigDecimal.ZERO : new BigDecimal(txtCosto.getText().trim());
             stockMin = txtStockMin.getText().isBlank() ? 0 : Integer.parseInt(txtStockMin.getText().trim());
         } catch (NumberFormatException ex) {
-            avisar("Precio, costo o stock mínimo con formato inválido.");
+            avisar("Precio o stock mínimo con formato inválido.");
             return;
         }
+        // El costo promedio no se edita aquí: se conserva el vigente (o 0 en el alta).
+        BigDecimal costo = original != null ? original.getCostoPromedio() : BigDecimal.ZERO;
 
         ResultadoInventario r;
         if (original == null) {

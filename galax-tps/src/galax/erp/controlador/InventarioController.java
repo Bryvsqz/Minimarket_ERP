@@ -11,8 +11,8 @@ import java.util.List;
 
 /**
  * InventarioController — lógica de negocio del módulo Inventario / Almacén (M2).
- * Cubre: catálogo de productos, ingreso de mercadería (con lote FEFO), control de
- * lotes, bajas de inventario y alertas de stock bajo.
+ * Cubre: catálogo de productos, el núcleo de entrada de stock que usa la recepción
+ * de OC (con lote FEFO), control de lotes, bajas de inventario y alertas de stock bajo.
  */
 public class InventarioController {
 
@@ -168,7 +168,7 @@ public class InventarioController {
         }
     }
 
-    // ── Ingreso de mercadería (Must RF-INV-01) ────────────────────────────────
+    // ── Entrada de mercadería vía recepción de OC (Must RF-INV-01) ───────────
 
     /**
      * Dato inválido detectado DENTRO de la transacción de una entrada de stock
@@ -181,10 +181,10 @@ public class InventarioController {
     }
 
     /**
-     * Núcleo COMPARTIDO de toda entrada de mercadería al inventario. Lo usan el
-     * ingreso directo de M2 (sin orden de compra) y la recepción contra OC de M3
-     * (ComprasController.registrarRecepcion), para que ambos caminos apliquen
-     * EXACTAMENTE el mismo efecto sobre el inventario:
+     * Núcleo de toda entrada de mercadería al inventario. El ÚNICO camino de
+     * entrada de stock es la recepción contra OC de M3
+     * (ComprasController.registrarRecepcion); el ingreso directo sin OC se
+     * retiró (la carga inicial del TPS ya fue migrada). Efecto sobre el inventario:
      *   1. Si el producto es perecible: crea el lote (n.° + vencimiento obligatorios,
      *      vencimiento no pasado — RF-INV-01).
      *   2. Incrementa el stock y recalcula el costo promedio ponderado.
@@ -254,50 +254,6 @@ public class InventarioController {
         movDAO.crear(conn, mov);
 
         return idLote;
-    }
-
-    /**
-     * Registra un ingreso DIRECTO de mercadería (sin orden de compra: carga inicial,
-     * compra de contado, ajuste). Las entradas que provienen de una OC van por
-     * Compras › Recepción, que reutiliza el mismo núcleo (aplicarEntradaStock).
-     */
-    public static ResultadoInventario registrarIngreso(String token,
-            int idProducto, int cantidad, BigDecimal costoUnitario,
-            String numeroLote, LocalDate fechaVencimiento) {
-
-        if (!GestorSesion.esValido(token))
-            return ResultadoInventario.error(ResultadoInventario.Estado.NO_AUTORIZADO,
-                "Sesión inválida.");
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR) &&
-            !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
-            return ResultadoInventario.error(ResultadoInventario.Estado.NO_AUTORIZADO,
-                "Solo el administrador o gerente pueden registrar ingresos.");
-        if (cantidad <= 0)
-            return ResultadoInventario.error(ResultadoInventario.Estado.DATO_INVALIDO,
-                "La cantidad debe ser mayor a 0.");
-        if (costoUnitario == null || costoUnitario.signum() < 0)
-            return ResultadoInventario.error(ResultadoInventario.Estado.DATO_INVALIDO,
-                "El costo unitario no puede ser negativo.");
-        try {
-            Usuario usuario = GestorSesion.getUsuario(token);
-            return BaseDAO.enTransaccion(conn -> {
-                Producto p = prodDAO.buscarPorId(conn, idProducto);
-                if (p == null)
-                    return ResultadoInventario.error(ResultadoInventario.Estado.NO_ENCONTRADO,
-                        "Producto no encontrado.");
-                aplicarEntradaStock(conn, p, cantidad, costoUnitario,
-                    numeroLote, fechaVencimiento, usuario, null);
-                return ResultadoInventario.ok(
-                    "Ingreso registrado: +" + cantidad + " u. de \"" + p.getNombre() + "\".");
-            });
-        } catch (Exception e) {
-            // La validación dentro de la transacción llega envuelta: recuperar el mensaje limpio.
-            if (e.getCause() instanceof EntradaInvalidaException)
-                return ResultadoInventario.error(ResultadoInventario.Estado.DATO_INVALIDO,
-                    e.getCause().getMessage());
-            return ResultadoInventario.error(ResultadoInventario.Estado.ERROR_SISTEMA,
-                "Error al registrar el ingreso: " + e.getMessage());
-        }
     }
 
     // ── Lotes FEFO ───────────────────────────────────────────────────────────

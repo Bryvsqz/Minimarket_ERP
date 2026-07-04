@@ -58,6 +58,7 @@ public class DevolucionController {
     private static final DevolucionDAO devDAO    = new DevolucionDAO();
     private static final ProductoDAO  productoDAO = new ProductoDAO();
     private static final MovimientoStockDAO movDAO = new MovimientoStockDAO();
+    private static final LoteDAO      loteDAO    = new LoteDAO();   // FEFO en cambios de perecibles
 
     // ── HU-19 — Buscar ticket ───────────────────────────────────────────────
     public static ResultadoDevolucion buscarTicket(String token, String correlativo) {
@@ -179,9 +180,17 @@ public class DevolucionController {
                         "Producto no encontrado en el catálogo.", null);
 
                 boolean esCambio = Devolucion.TIPO_CAMBIO.equals(tipoResolucion);
-                if (esCambio && producto.getStock() < cantidad)
-                    return new ResultadoDevolucion(ResultadoDevolucion.Estado.DATO_INVALIDO,
-                        "Stock insuficiente para el cambio. Disponible: " + producto.getStock(), null);
+                // Un perecible con lotes entrega por FEFO: el disponible real es el stock
+                // vendible (no vencido), no el stock global del producto.
+                boolean usaLotesFEFO = esCambio && producto.isEsPerecible()
+                    && loteDAO.stockEnLotes(conn, idProducto) > 0;
+                if (esCambio) {
+                    int disponible = usaLotesFEFO ? loteDAO.stockVendible(conn, idProducto)
+                                                  : producto.getStock();
+                    if (disponible < cantidad)
+                        return new ResultadoDevolucion(ResultadoDevolucion.Estado.DATO_INVALIDO,
+                            "Stock insuficiente para el cambio. Disponible: " + disponible, null);
+                }
 
                 // 1. Registrar devolución
                 Devolucion dev = new Devolucion();
@@ -204,6 +213,21 @@ public class DevolucionController {
                 String refMov;
                 if (esCambio) {
                     productoDAO.descontarStock(conn, idProducto, cantidad);
+                    // Las unidades entregadas salen del lote que vence primero (FEFO),
+                    // igual que en el cobro del POS — los lotes no quedan inflados.
+                    if (usaLotesFEFO) {
+                        int restante = cantidad;
+                        for (Lote l : loteDAO.listarVendiblesFEFO(conn, idProducto)) {
+                            if (restante <= 0) break;
+                            int tomar = Math.min(restante, l.getStockLote());
+                            if (tomar <= 0) continue;
+                            loteDAO.descontarStock(conn, l.getId(), tomar);
+                            restante -= tomar;
+                        }
+                        if (restante > 0)
+                            throw new java.sql.SQLException(
+                                "Stock FEFO insuficiente para " + producto.getNombre());
+                    }
                     stockNvo = stockAnt - cantidad;
                     tipoMov = MovimientoStock.TIPO_VENTA;
                     refMov  = "Cambio ticket " + correlativoTicket;

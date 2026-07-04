@@ -3,8 +3,6 @@ package galax.erp.vista;
 import galax.erp.controlador.InventarioController;
 import galax.erp.dominio.Lote;
 import galax.erp.dominio.Producto;
-import galax.erp.dominio.Usuario;
-import galax.erp.seguridad.GestorSesion;
 import galax.erp.vista.componentes.Componentes;
 import galax.erp.vista.componentes.Componentes.Tono;
 import galax.util.GalaxTheme;
@@ -29,13 +27,12 @@ import java.util.Map;
  *
  * Coherente con el bloqueo FEFO del POS: la venta sólo despacha lotes vendibles
  * (LoteDAO.listarVendiblesFEFO), por lo que aquí los lotes en rojo son justo los que
- * el POS rechaza. Desde aquí el Administrador/Gerente abre el ingreso de mercadería
- * (diálogo modal) que crea nuevos lotes.
+ * el POS rechaza. Los lotes nuevos nacen únicamente en Compras › Recepción (el stock
+ * solo entra por recepción de OC).
  */
 public class LotesFefoPanel extends JPanel {
 
     private final String token;
-    private final boolean puedeIngresar;
     private static final int DIAS_ALERTA = 30;
     private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
@@ -47,8 +44,6 @@ public class LotesFefoPanel extends JPanel {
 
     public LotesFefoPanel(String token) {
         this.token = token;
-        this.puedeIngresar = GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR)
-                          || GestorSesion.tieneRol(token, Usuario.ROL_GERENTE);
 
         setLayout(new BorderLayout(0, 13));
         setBackground(GalaxTheme.FONDO_PRINCIPAL);
@@ -91,12 +86,6 @@ public class LotesFefoPanel extends JPanel {
         btnRef.addActionListener(e -> cargarLotes(chkSoloAlertas.isSelected()));
         acciones.add(chkSoloAlertas);
         acciones.add(btnRef);
-        if (puedeIngresar) {
-            JButton btnIngreso = GalaxTheme.botonPrimario("Ingreso directo");
-            btnIngreso.setToolTipText("Entrada sin orden de compra; si viene de una OC, use Compras › Recepción");
-            btnIngreso.addActionListener(e -> abrirIngreso());
-            acciones.add(btnIngreso);
-        }
         barra.add(acciones, BorderLayout.EAST);
         return barra;
     }
@@ -219,13 +208,6 @@ public class LotesFefoPanel extends JPanel {
             mostrarAdvertencia(cVencidos + " vencido(s) · " + cAlerta + " próximo(s) a vencer");
         else
             mostrarInfo("Lotes cargados: " + cTotal);
-    }
-
-    private void abrirIngreso() {
-        Window owner = SwingUtilities.getWindowAncestor(this);
-        IngresoMercaderiaDialog dlg = new IngresoMercaderiaDialog(owner, token);
-        dlg.setVisible(true);          // modal: bloquea hasta cerrarse
-        cargarLotes(chkSoloAlertas.isSelected());  // refleja los lotes recién creados
     }
 
     private void mostrarInfo(String msg) {
