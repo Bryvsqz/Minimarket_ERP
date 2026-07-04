@@ -549,6 +549,11 @@ CREATE INDEX idx_cxp_vencimiento      ON cuenta_por_pagar (fecha_vencimiento);
 CREATE INDEX idx_asistencia_emp_fecha ON asistencia (id_empleado, fecha);
 CREATE INDEX idx_meta_periodo         ON meta_venta (periodo);
 
+-- Un empleado no puede tener dos evaluaciones vigentes del mismo período (RF-RH-04).
+-- DEVUELTA queda fuera: una evaluación devuelta libera el período para un nuevo registro.
+CREATE UNIQUE INDEX uq_evaluacion_emp_periodo ON evaluacion (id_empleado, periodo)
+    WHERE estado <> 'DEVUELTA';
+
 -- ---------------------------------------------------------------------
 -- 4) Vista derivada — Margen bruto (RF-FIN-01). No se almacena: se calcula.
 --    margen = venta neta del ítem − (cantidad * costo_promedio del producto)

@@ -68,6 +68,19 @@ public class EvaluacionDAO extends BaseDAO {
         }
     }
 
+    /** true si el empleado ya tiene una evaluación NO devuelta en ese período
+     *  (una DEVUELTA libera el período para un nuevo registro). */
+    public boolean existeParaEmpleadoPeriodo(Connection conn, int idEmpleado, String periodo)
+            throws SQLException {
+        String sql = "SELECT 1 FROM evaluacion " +
+                     "WHERE id_empleado = ? AND periodo = ? AND estado <> 'DEVUELTA' LIMIT 1";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, idEmpleado);
+            ps.setString(2, periodo);
+            try (ResultSet rs = ps.executeQuery()) { return rs.next(); }
+        }
+    }
+
     /** El Gerente aprueba la evaluación: fija estado=APROBADA, id_gerente y fecha. */
     public void aprobar(Connection conn, int idEvaluacion, int idGerente) throws SQLException {
         String sql = "UPDATE evaluacion SET estado='APROBADA', " +

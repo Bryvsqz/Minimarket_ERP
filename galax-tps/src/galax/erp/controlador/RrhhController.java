@@ -227,6 +227,15 @@ public class RrhhController {
                                                      java.time.LocalTime horaSalida) {
         if (!GestorSesion.esValido(token))
             return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO, "Sesión inválida.");
+        if (!GestorSesion.getUsuario(token).esAdministrador())
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO,
+                "Solo el Administrador puede registrar asistencia.");
+        if (fecha == null || fecha.isAfter(LocalDate.now()))
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.DATO_INVALIDO,
+                "La fecha de asistencia no puede ser futura.");
+        if (horaEntrada != null && horaSalida != null && !horaSalida.isAfter(horaEntrada))
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.DATO_INVALIDO,
+                "La hora de salida debe ser posterior a la hora de entrada.");
         try {
             return BaseDAO.enTransaccion(conn -> {
                 Asistencia a = new Asistencia();
@@ -278,7 +287,9 @@ public class RrhhController {
 
                 List<DetallePlanilla> detalles = new ArrayList<>();
                 for (Empleado emp : activos) {
-                    int diasAsistidos = asistenciaDAO.contarDiasAsistidos(conn, emp.getId(), periodo);
+                    // Cap a los días hábiles usados como divisor: el neto nunca supera el sueldo base.
+                    int diasAsistidos = Math.min(
+                        asistenciaDAO.contarDiasAsistidos(conn, emp.getId(), periodo), diasHabiles);
                     BigDecimal sueldoBase = emp.getRemuneracionBase();
                     // Proporcional por asistencia
                     BigDecimal neto = sueldoBase
@@ -451,6 +462,9 @@ public class RrhhController {
         try {
             int idEvaluador = GestorSesion.getUsuario(token).getId();
             return BaseDAO.enTransaccion(conn -> {
+                if (evaluacionDAO.existeParaEmpleadoPeriodo(conn, idEmpleado, periodo))
+                    return ResultadoRRHH.error(ResultadoRRHH.Estado.CONFLICTO,
+                        "Ya existe una evaluación de este empleado para el período " + periodo + ".");
                 List<DetalleEvaluacion> detalles = new ArrayList<>();
                 for (int i = 0; i < CRITERIOS.length; i++) {
                     DetalleEvaluacion d = new DetalleEvaluacion();
