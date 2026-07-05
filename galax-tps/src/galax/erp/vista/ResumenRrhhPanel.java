@@ -27,8 +27,9 @@ import java.util.Map;
  * ResumenRrhhPanel — pestaña "Resumen" del módulo RR. HH. (dashboard del módulo),
  * espejo de galax_dashboard_modulo_rrhh.html: KPIs (empleados activos, costo de
  * planilla, asistencia %, evaluaciones pendientes), gráfico "Costo de planilla"
- * con selector de rango (Año/Histórico — la planilla es mensual, no hay datos a
- * granularidad menor), dona "Planilla por cargo", tarjeta "Asistencia del mes" y
+ * con el selector de rango estándar de los dashboards (Día/Semana/Mes/Año/
+ * Histórico; la planilla es mensual, así que los rangos definen la VENTANA de
+ * meses mostrada), dona "Planilla por cargo", tarjeta "Asistencia del mes" y
  * tarjeta "Evaluaciones de desempeño" con acceso directo a la pestaña Evaluación.
  */
 public class ResumenRrhhPanel extends JPanel {
@@ -40,11 +41,12 @@ public class ResumenRrhhPanel extends JPanel {
     private static final Color VERDE   = new Color(0x1F, 0x6B, 0x3B);
     private static final Color AMBAR   = new Color(0x85, 0x4F, 0x0B);
 
-    private static final String RANGO_ANIO = "ANIO", RANGO_HIST = "HIST";
+    private static final String RANGO_DIA = "DIA", RANGO_SEMANA = "SEMANA",
+        RANGO_MES = "MES", RANGO_ANIO = "ANIO", RANGO_HIST = "HIST";
 
     private final String token;
-    private String rango = RANGO_ANIO;
-    private final JToggleButton[] botones = new JToggleButton[2];
+    private String rango = RANGO_MES;
+    private final JToggleButton[] botones = new JToggleButton[5];
     private JPanel chartContainer;
     private final Runnable irAEvaluacion;
 
@@ -140,15 +142,15 @@ public class ResumenRrhhPanel extends JPanel {
     }
 
     private JComponent construirBotonesRango() {
-        JPanel seg = new JPanel(new GridLayout(1, 2, 0, 0));
+        JPanel seg = new JPanel(new GridLayout(1, 5, 0, 0));
         seg.setOpaque(false);
         seg.setBorder(BorderFactory.createLineBorder(GalaxTheme.BORDE, 1, true));
         seg.setAlignmentX(Component.LEFT_ALIGNMENT);
-        seg.setMaximumSize(new Dimension(160, 30));
+        seg.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
         ButtonGroup g = new ButtonGroup();
-        String[] etqs = {"Año", "Histórico"};
-        String[] vals = {RANGO_ANIO, RANGO_HIST};
-        for (int i = 0; i < 2; i++) {
+        String[] etqs = {"Día", "Semana", "Mes", "Año", "Histórico"};
+        String[] vals = {RANGO_DIA, RANGO_SEMANA, RANGO_MES, RANGO_ANIO, RANGO_HIST};
+        for (int i = 0; i < vals.length; i++) {
             JToggleButton b = new JToggleButton(etqs[i]);
             b.setFocusPainted(false);
             b.setFont(GalaxTheme.FUENTE_CAPTION);
@@ -176,17 +178,17 @@ public class ResumenRrhhPanel extends JPanel {
         b.setContentAreaFilled(true);
     }
 
+    /**
+     * La serie de planillas es mensual (periodo yyyy-MM, ascendente), así que
+     * cada rango define la ventana de meses: Día = el mes en curso, Semana =
+     * últimos 3 meses, Mes = últimos 12, Año = el año calendario en curso e
+     * Histórico = todo, agregado por año.
+     */
     private void actualizarRango() {
         List<Planilla> serie = RrhhController.serieCostoPlanilla(token, 60);
         List<String> labels = new ArrayList<>();
         List<Double> valores = new ArrayList<>();
-        if (RANGO_ANIO.equals(rango)) {
-            int desde = Math.max(0, serie.size() - 12);
-            for (Planilla p : serie.subList(desde, serie.size())) {
-                labels.add(p.getPeriodo());
-                valores.add(p.getTotalNeto().doubleValue());
-            }
-        } else {
+        if (RANGO_HIST.equals(rango)) {
             Map<String, Double> porAnio = new LinkedHashMap<>();
             for (Planilla p : serie) {
                 String anio = p.getPeriodo().substring(0, 4);
@@ -194,6 +196,22 @@ public class ResumenRrhhPanel extends JPanel {
             }
             labels.addAll(porAnio.keySet());
             valores.addAll(porAnio.values());
+        } else {
+            List<Planilla> ventana;
+            if (RANGO_DIA.equals(rango)) {
+                String actual = RrhhController.periodoActual();
+                ventana = serie.stream().filter(p -> actual.equals(p.getPeriodo())).toList();
+            } else if (RANGO_ANIO.equals(rango)) {
+                String anio = RrhhController.periodoActual().substring(0, 4);
+                ventana = serie.stream().filter(p -> p.getPeriodo().startsWith(anio)).toList();
+            } else {
+                int meses = RANGO_SEMANA.equals(rango) ? 3 : 12;
+                ventana = serie.subList(Math.max(0, serie.size() - meses), serie.size());
+            }
+            for (Planilla p : ventana) {
+                labels.add(p.getPeriodo());
+                valores.add(p.getTotalNeto().doubleValue());
+            }
         }
         chartContainer.removeAll();
         chartContainer.add(graficoBarras(labels, valores), BorderLayout.CENTER);

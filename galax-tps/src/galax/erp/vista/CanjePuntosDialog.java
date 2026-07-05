@@ -175,7 +175,7 @@ public class CanjePuntosDialog extends JDialog {
         pie.setBackground(GalaxTheme.FONDO_PRINCIPAL);
         pie.setBorder(BorderFactory.createCompoundBorder(
             BorderFactory.createMatteBorder(1, 0, 0, 0, GalaxTheme.BORDE), new EmptyBorder(11, 18, 11, 18)));
-        JButton cancelar = GalaxTheme.botonGhost("Cancelar (Esc)");
+        JButton cancelar = GalaxTheme.botonSecundario("Cancelar (Esc)");
         cancelar.addActionListener(e -> dispose());
         btnAplicar = GalaxTheme.botonPrimario("Aplicar canje");
         btnAplicar.addActionListener(e -> aplicar());

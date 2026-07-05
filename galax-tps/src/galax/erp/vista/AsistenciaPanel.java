@@ -194,7 +194,7 @@ public class AsistenciaPanel extends JPanel {
         JPanel botones = new JPanel(new FlowLayout(FlowLayout.RIGHT, 9, 12));
         botones.setBackground(GalaxTheme.FONDO_PRINCIPAL);
         botones.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, GalaxTheme.BORDE));
-        JButton btnCancelar = GalaxTheme.botonGhost("Cancelar");
+        JButton btnCancelar = GalaxTheme.botonSecundario("Cancelar");
         btnCancelar.addActionListener(e -> dlg.dispose());
         JButton btnGuardar = GalaxTheme.botonPrimario("Guardar");
         btnGuardar.addActionListener(e -> {

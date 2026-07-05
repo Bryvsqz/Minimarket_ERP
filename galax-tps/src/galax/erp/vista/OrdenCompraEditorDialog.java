@@ -9,6 +9,7 @@ import galax.erp.dominio.Producto;
 import galax.erp.dominio.Proveedor;
 import galax.erp.vista.componentes.Componentes;
 import galax.util.GalaxTheme;
+import galax.util.Iconos;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -291,10 +292,19 @@ public class OrdenCompraEditorDialog extends JDialog {
         };
         derSub.setHorizontalAlignment(SwingConstants.RIGHT);
         tablaLineas.getColumnModel().getColumn(3).setCellRenderer(derSub);
-        javax.swing.table.DefaultTableCellRenderer cen = new javax.swing.table.DefaultTableCellRenderer();
-        cen.setHorizontalAlignment(SwingConstants.CENTER);
-        cen.setForeground(GalaxTheme.TEXTO_TERCIARIO);
-        tablaLineas.getColumnModel().getColumn(4).setCellRenderer(cen);
+        // Columna de eliminar fila: ícono de basurero (antes era el texto "✕", que se
+        // veía como un rectángulo gris apenas clicable).
+        javax.swing.table.DefaultTableCellRenderer elim = new javax.swing.table.DefaultTableCellRenderer() {
+            @Override public Component getTableCellRendererComponent(JTable t, Object v,
+                    boolean sel, boolean foc, int fila, int col) {
+                super.getTableCellRendererComponent(t, v, sel, foc, fila, col);
+                setText("");
+                setIcon(Iconos.gris("trash", 14));
+                setHorizontalAlignment(SwingConstants.CENTER);
+                return this;
+            }
+        };
+        tablaLineas.getColumnModel().getColumn(4).setCellRenderer(elim);
 
         modeloLineas.addTableModelListener(e -> {
             if (e.getType() != TableModelEvent.UPDATE || recalculando) return;
@@ -309,6 +319,13 @@ public class OrdenCompraEditorDialog extends JDialog {
                 }
             }
             recalcular();
+        });
+        tablaLineas.addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
+            @Override public void mouseMoved(MouseEvent e) {
+                boolean sobreEliminar = tablaLineas.rowAtPoint(e.getPoint()) >= 0
+                    && tablaLineas.columnAtPoint(e.getPoint()) == 4;
+                tablaLineas.setCursor(new Cursor(sobreEliminar ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR));
+            }
         });
         tablaLineas.addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent e) {
@@ -333,7 +350,7 @@ public class OrdenCompraEditorDialog extends JDialog {
         JPanel p = new JPanel(new FlowLayout(FlowLayout.RIGHT, 9, 12));
         p.setBackground(GalaxTheme.FONDO_PRINCIPAL);
         p.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, GalaxTheme.BORDE));
-        JButton btnCancelar = GalaxTheme.botonGhost("Cancelar");
+        JButton btnCancelar = GalaxTheme.botonSecundario("Cancelar");
         btnCancelar.addActionListener(e -> dispose());
         JButton btnBorrador = GalaxTheme.botonSecundario("Guardar borrador");
         btnBorrador.addActionListener(e -> guardarBorrador(false));

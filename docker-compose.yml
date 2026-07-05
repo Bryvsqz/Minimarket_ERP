@@ -20,6 +20,7 @@ services:
                                   # instalado en tu PC (que suele ocupar el 5432)
     volumes:
       - galax_pgdata:/var/lib/postgresql/data   # persistencia de los datos
+      - ./sql/esquema.sql:/docker-entrypoint-initdb.d/00-esquema.sql  # carga el schema automáticamente
     healthcheck:                  # para que 'docker compose ps' diga "healthy"
       test: ["CMD-SHELL", "pg_isready -U galax -d galax_erp"]
       interval: 5s

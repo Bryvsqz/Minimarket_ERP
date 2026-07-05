@@ -78,7 +78,7 @@ public class CierreCajaView extends JFrame {
         JLabel titulo = new JLabel("Cierre de Caja");
         titulo.setFont(GalaxTheme.FUENTE_SUBTITULO);
         titulo.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
-        JButton btnVolver = GalaxTheme.botonGhost("Cerrar (Esc)");
+        JButton btnVolver = GalaxTheme.botonSecundario("Cerrar (Esc)");
         btnVolver.addActionListener(e -> dispose());
         enc.add(titulo, BorderLayout.WEST);
         enc.add(btnVolver, BorderLayout.EAST);

@@ -80,7 +80,7 @@ public class BusquedaProductoDialog extends JDialog {
         JPanel sur = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         sur.setBackground(GalaxTheme.FONDO_PANEL);
         sur.setBorder(new EmptyBorder(12, 20, 16, 20));
-        JButton btnCancelar = GalaxTheme.botonGhost("Cancelar (Esc)");
+        JButton btnCancelar = GalaxTheme.botonSecundario("Cancelar (Esc)");
         btnCancelar.addActionListener(e -> { seleccionado = null; dispose(); });
         JButton btnAgregar = GalaxTheme.botonPrimario("Agregar (Enter)");
         btnAgregar.addActionListener(e -> confirmar(tabla.getSelectedRow()));

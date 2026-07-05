@@ -65,7 +65,7 @@ public class GalaxTheme {
     public static final Font FUENTE_MONO      = new Font("Consolas", Font.PLAIN, 13);
     public static final Font FUENTE_TICKET    = new Font("Consolas", Font.PLAIN, 12);
     public static final Font FUENTE_MONTO     = new Font("Segoe UI", Font.BOLD,  36);
-    public static final Font FUENTE_BOTON     = new Font("Segoe UI", Font.BOLD,  13);
+    public static final Font FUENTE_BOTON     = new Font("Segoe UI", Font.PLAIN, 12);
 
     // ====== FlatLaf defaults ======
 
@@ -74,13 +74,13 @@ public class GalaxTheme {
      * Llamar UNA vez en Main.java, antes de FlatLightLaf.setup().
      *
      * Esquinas redondeadas sutiles, foco de marca, header de tabla plano.
-     * No exageramos los radios: 8px para botones, 6px para inputs.
+     * Radio 6px como los mockups (FlatLaf "arc" es el diámetro: 12 = radio 6).
      */
     public static void aplicarDefaults() {
-        // Esquinas redondeadas (sutiles, no globo de chicle)
-        UIManager.put("Button.arc",        8);
-        UIManager.put("Component.arc",     6);
-        UIManager.put("TextComponent.arc", 6);
+        // Esquinas redondeadas (radio 6px, espejo del border-radius de los mockups)
+        UIManager.put("Button.arc",        12);
+        UIManager.put("Component.arc",     12);
+        UIManager.put("TextComponent.arc", 12);
         UIManager.put("CheckBox.arc",      4);
 
         // Foco
@@ -135,32 +135,62 @@ public class GalaxTheme {
 
     public static JButton botonPrimario(String texto) {
         return construirBoton(texto, ACCION_PRIMARIA, ACCION_PRIMARIA_HOVER,
-                              TEXTO_INVERSO, true);
+                              TEXTO_INVERSO);
     }
 
     public static JButton botonCritico(String texto) {
         return construirBoton(texto, ACCION_CRITICA, ACCION_CRITICA_HOVER,
-                              TEXTO_INVERSO, false);
-    }
-
-    public static JButton botonSecundario(String texto) {
-        return construirBoton(texto, ACCION_SECUNDARIA, ACCION_SECUNDARIA_HOVER,
-                              TEXTO_INVERSO, false);
+                              TEXTO_INVERSO);
     }
 
     /**
-     * Botón "fantasma" - solo borde, sin relleno. Útil para acciones
-     * terciarias (cancelar diálogo, volver). No rompe nada existente
-     * porque es opcional.
+     * Secundario estilo mockup: fondo blanco con borde gris y texto oscuro.
+     * (Antes era gris pizarra relleno; el look plano es el de los mockups.)
+     *
+     * El trazo del borde se dibuja con un LineBorder real, no con la propiedad
+     * "JComponent.outline": esa propiedad la pinta el border por defecto que
+     * instala FlatLaf, y como reemplazamos el border entero (para el padding
+     * del mockup), un EmptyBorder simple la ignoraba — el botón quedaba blanco
+     * sobre blanco, sin caja visible. Padding (6,14) en vez de (7,14): el
+     * LineBorder añade 1px por lado, así el alto total sigue dando 30px
+     * (igual que botonPrimario y las barras de búsqueda).
+     */
+    public static JButton botonSecundario(String texto) {
+        return botonSecundario(texto, TEXTO_PRINCIPAL, BORDE);
+    }
+
+    /**
+     * Variante con texto y borde de un color de contexto (p. ej. el ámbar de
+     * "Canjear puntos" o el rojo crítico de "Eliminar producto" en el mockup
+     * del POS): mismo look plano, distinto acento.
+     */
+    public static JButton botonSecundario(String texto, Color colorTexto, Color colorBorde) {
+        JButton b = new JButton(texto);
+        b.setFont(FUENTE_BOTON);
+        b.setForeground(colorTexto);
+        b.setBackground(FONDO_PANEL);
+        b.putClientProperty("JButton.hoverBackground",   new Color(241, 243, 245));
+        b.putClientProperty("JButton.pressedBackground", new Color(233, 236, 239));
+        b.putClientProperty("JButton.disabledText",      TEXTO_TERCIARIO);
+        b.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(colorBorde, 1, true),
+            new EmptyBorder(6, 14, 6, 14)));
+        b.setFocusPainted(false);
+        b.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        return b;
+    }
+
+    /**
+     * Botón "fantasma" - acción terciaria tipo link (texto burdeos, sin
+     * fondo ni borde). Para acciones discretas: cerrar sesión, accesos.
      */
     public static JButton botonGhost(String texto) {
         JButton b = new JButton(texto);
         b.setFont(FUENTE_BOTON);
-        b.setForeground(TEXTO_PRINCIPAL);
-        b.setBackground(FONDO_PANEL);
-        b.putClientProperty("JButton.buttonType", "roundRect");
-        b.putClientProperty("JComponent.outline", BORDE);
-        b.setBorder(new EmptyBorder(8, 16, 8, 16));
+        b.setForeground(ACCION_PRIMARIA);
+        b.putClientProperty("JButton.buttonType", "borderless");
+        b.putClientProperty("JButton.hoverBackground", new Color(248, 230, 230));
+        b.setBorder(new EmptyBorder(6, 10, 6, 10));
         b.setFocusPainted(false);
         b.setCursor(new Cursor(Cursor.HAND_CURSOR));
         return b;
@@ -173,28 +203,23 @@ public class GalaxTheme {
      * sale rosado), forzamos los estados con client properties.
      */
     private static JButton construirBoton(String texto, Color base, Color hover,
-                                           Color textoColor, boolean esDefault) {
+                                           Color textoColor) {
         JButton b = new JButton(texto);
         b.setFont(FUENTE_BOTON);
         b.setBackground(base);
         b.setForeground(textoColor);
         b.setFocusPainted(false);
         b.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        b.setBorder(new EmptyBorder(10, 18, 10, 18));
+        b.setBorder(new EmptyBorder(7, 14, 7, 14));
 
-        // FlatLaf-specific: control fino del color en cada estado
-        b.putClientProperty("JButton.buttonType", "roundRect");
+        // FlatLaf-specific: control fino del color en cada estado.
+        // Sin "buttonType=roundRect": ese tipo pinta píldora completa e
+        // ignora Button.arc; con el default el radio queda en 6px (arc 12).
         b.putClientProperty("JButton.hoverBackground",   hover);
         b.putClientProperty("JButton.pressedBackground", hover.darker());
         b.putClientProperty("JButton.focusedBackground", base);
         b.putClientProperty("JButton.selectedBackground", hover);
         b.putClientProperty("JButton.disabledText",      TEXTO_TERCIARIO);
-
-        if (esDefault) {
-            // Marca el botón como acción primaria del diálogo/ventana
-            // (FlatLaf le da un anillo de foco más prominente).
-            b.putClientProperty("JButton.buttonType", "default");
-        }
         return b;
     }
 
@@ -205,9 +230,12 @@ public class GalaxTheme {
         campo.setBackground(FONDO_PANEL);
         campo.setForeground(TEXTO_PRINCIPAL);
         campo.putClientProperty("JComponent.roundRect", true);
+        // Padding vertical 5 (no 8): con línea de borde + fuente FUENTE_BODY da 30px de
+        // alto, igual que botonPrimario/Secundario (medido), para que las barras de
+        // búsqueda y los botones de la misma fila queden a la misma altura.
         campo.setBorder(BorderFactory.createCompoundBorder(
             BorderFactory.createLineBorder(BORDE, 1, true),
-            new EmptyBorder(8, 12, 8, 12)
+            new EmptyBorder(5, 12, 5, 12)
         ));
     }
 

@@ -6,19 +6,22 @@ import galax.erp.dominio.Empleado;
 import galax.erp.seguridad.GestorSesion;
 import galax.erp.vista.componentes.Componentes;
 import galax.util.GalaxTheme;
+import galax.util.Iconos;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.math.BigDecimal;
 import java.util.List;
 
 /**
- * EvaluacionPanel — pestaña "Evaluación" del módulo RR. HH. (Could RF-RH-04),
- * extraída del antiguo JFrame RrhhView (tab 4) al patrón in-shell. Administrador
- * registra evaluaciones (7 criterios 1-5); Gerente aprueba o devuelve las
- * pendientes.
+ * EvaluacionPanel — pestaña "Evaluación" del módulo RR. HH. (Could RF-RH-04).
+ * El Administrador registra evaluaciones (7 criterios 1-5); el doble clic sobre
+ * una fila abre el detalle (EvaluacionDetalleDialog, espejo del mockup) donde
+ * el Gerente aprueba o devuelve las pendientes viendo los criterios.
  */
 public class EvaluacionPanel extends JPanel {
 
@@ -29,7 +32,6 @@ public class EvaluacionPanel extends JPanel {
     private JComboBox<String> comboPeriodo;
     private DefaultTableModel modelo;
     private JTable tabla;
-    private JButton btnAprobar, btnDevolver;
 
     public EvaluacionPanel(String token) {
         this.token     = token;
@@ -42,6 +44,12 @@ public class EvaluacionPanel extends JPanel {
 
         add(construirBarra(), BorderLayout.NORTH);
         add(construirTabla(), BorderLayout.CENTER);
+
+        JLabel pista = new JLabel("Doble clic sobre una evaluación para ver su detalle"
+            + (esGerente ? " y aprobarla o devolverla." : "."));
+        pista.setFont(GalaxTheme.FUENTE_CAPTION);
+        pista.setForeground(GalaxTheme.TEXTO_TERCIARIO);
+        add(pista, BorderLayout.SOUTH);
 
         cargar();
     }
@@ -60,19 +68,11 @@ public class EvaluacionPanel extends JPanel {
         comboPeriodo.addActionListener(e -> cargar());
         der.add(comboPeriodo);
         if (esAdmin) {
-            JButton btnNueva = GalaxTheme.botonPrimario("+ Nueva evaluación");
+            JButton btnNueva = GalaxTheme.botonPrimario("Nueva evaluación");
+            btnNueva.setIcon(Iconos.blanco("plus", 13));
+            btnNueva.setIconTextGap(6);
             btnNueva.addActionListener(e -> abrirDialogo());
             der.add(btnNueva);
-        }
-        if (esGerente) {
-            btnAprobar = GalaxTheme.botonPrimario("Aprobar");
-            btnAprobar.setEnabled(false);
-            btnAprobar.addActionListener(e -> resolver(true));
-            btnDevolver = GalaxTheme.botonSecundario("Devolver");
-            btnDevolver.setEnabled(false);
-            btnDevolver.addActionListener(e -> resolver(false));
-            der.add(btnAprobar);
-            der.add(btnDevolver);
         }
         barra.add(titulo, BorderLayout.WEST);
         barra.add(der, BorderLayout.EAST);
@@ -88,12 +88,12 @@ public class EvaluacionPanel extends JPanel {
         Componentes.estilizarTabla(tabla);
         tabla.getColumnModel().getColumn(0).setPreferredWidth(40);
         tabla.getColumnModel().getColumn(1).setPreferredWidth(200);
-        tabla.getSelectionModel().addListSelectionListener(ev -> {
-            if (!ev.getValueIsAdjusting() && esGerente) {
-                int fila = tabla.getSelectedRow();
-                boolean pendiente = fila >= 0 && "PENDIENTE".equals(tabla.getValueAt(fila, 5));
-                btnAprobar.setEnabled(pendiente);
-                btnDevolver.setEnabled(pendiente);
+        tabla.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() != 2) return;
+                int fila = tabla.rowAtPoint(e.getPoint());
+                if (fila < 0) return;
+                abrirDetalle(fila);
             }
         });
         JScrollPane sp = new JScrollPane(tabla);
@@ -124,20 +124,13 @@ public class EvaluacionPanel extends JPanel {
         }
     }
 
-    private void resolver(boolean aprobar) {
-        int fila = tabla.getSelectedRow();
-        if (fila < 0) { JOptionPane.showMessageDialog(this, "Seleccione una evaluación.", "Aviso",
-            JOptionPane.INFORMATION_MESSAGE); return; }
+    /** Abre el detalle de la evaluación (mockup): el Gerente resuelve desde ahí. */
+    private void abrirDetalle(int fila) {
         int idEval = (Integer) tabla.getValueAt(fila, 0);
-        String accion = aprobar ? "aprobar" : "devolver para corrección";
-        int op = JOptionPane.showConfirmDialog(this, "¿Desea " + accion + " la evaluación #" + idEval + "?",
-            "Confirmar", JOptionPane.YES_NO_OPTION);
-        if (op != JOptionPane.YES_OPTION) return;
-
-        ResultadoRRHH res = aprobar ? RrhhController.aprobarEvaluacion(token, idEval)
-                                     : RrhhController.devolverEvaluacion(token, idEval);
-        if (res.fueExitoso()) cargar();
-        else JOptionPane.showMessageDialog(this, res.getMensaje(), "Error", JOptionPane.ERROR_MESSAGE);
+        String empleado = String.valueOf(tabla.getValueAt(fila, 1));
+        String cargo = String.valueOf(tabla.getValueAt(fila, 2));
+        Window owner = SwingUtilities.getWindowAncestor(this);
+        new EvaluacionDetalleDialog(owner, token, idEval, empleado, cargo, esGerente, this::cargar);
     }
 
     // ── Diálogo — Nueva evaluación ────────────────────────────────────────────
@@ -191,13 +184,10 @@ public class EvaluacionPanel extends JPanel {
         form.add(sep, gbc);
         gbc.gridwidth = 1; gbc.insets = new Insets(4, 4, 4, 4);
 
-        String[] etiquetasCriterios = {
-            "Puntualidad", "Atención al cliente", "Trabajo en equipo",
-            "Productividad", "Iniciativa", "Presentación", "Exactitud de caja"
-        };
+        // Etiquetas centralizadas en el controlador (mismas del mockup y del detalle)
         for (int i = 0; i < RrhhController.CRITERIOS.length; i++) {
             gbc.gridx = 0; gbc.gridy = 3 + i; gbc.weightx = 0.6;
-            form.add(etiqueta(etiquetasCriterios[i]), gbc);
+            form.add(etiqueta(RrhhController.etiquetaCriterio(RrhhController.CRITERIOS[i])), gbc);
             gbc.gridx = 1; gbc.weightx = 0.4;
             form.add(spinners[i], gbc);
         }
@@ -211,7 +201,7 @@ public class EvaluacionPanel extends JPanel {
         JPanel botones = new JPanel(new FlowLayout(FlowLayout.RIGHT, 9, 12));
         botones.setBackground(GalaxTheme.FONDO_PRINCIPAL);
         botones.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, GalaxTheme.BORDE));
-        JButton btnCancelar = GalaxTheme.botonGhost("Cancelar");
+        JButton btnCancelar = GalaxTheme.botonSecundario("Cancelar");
         btnCancelar.addActionListener(e -> dlg.dispose());
         JButton btnGuardar = GalaxTheme.botonPrimario("Guardar evaluación");
         btnGuardar.addActionListener(e -> {

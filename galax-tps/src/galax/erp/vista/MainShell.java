@@ -5,6 +5,8 @@ import galax.erp.dominio.Usuario;
 import galax.erp.vista.componentes.Componentes;
 import galax.erp.vista.componentes.Componentes.Tono;
 import galax.util.GalaxTheme;
+import galax.util.Iconos;
+import org.kordamp.ikonli.swing.FontIcon;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -147,18 +149,18 @@ public class MainShell extends JFrame {
         menu.add(titulo);
         menu.add(Box.createRigidArea(new Dimension(0, 10)));
 
-        agregarNav(menu, "Dashboard",     "dashboard");
-        agregarNav(menu, "Ventas / CRM",  "ventas");
-        agregarNav(menu, "Inventario",    "inventario");
-        agregarNav(menu, "Compras",       "compras");
-        agregarNav(menu, "Finanzas",      "finanzas");
-        agregarNav(menu, "RR. HH.",       "rrhh");
+        agregarNav(menu, "Dashboard",     "dashboard",   "layout");
+        agregarNav(menu, "Ventas / CRM",  "ventas",      "cart");
+        agregarNav(menu, "Inventario",    "inventario",  "box");
+        agregarNav(menu, "Compras",       "compras",     "truck");
+        agregarNav(menu, "Finanzas",      "finanzas",    "dollar");
+        agregarNav(menu, "RR. HH.",       "rrhh",        "users");
 
         return menu;
     }
 
-    private void agregarNav(JPanel menu, String texto, String clave) {
-        NavButton b = new NavButton(texto, clave);
+    private void agregarNav(JPanel menu, String texto, String clave, String icono) {
+        NavButton b = new NavButton(texto, clave, Iconos.fontIcon(icono, 16, GalaxTheme.TEXTO_PRINCIPAL));
         b.addActionListener(e -> seleccionar(clave));
         navButtons.add(b);
         menu.add(b);
@@ -240,11 +242,13 @@ public class MainShell extends JFrame {
 
     private static class NavButton extends JButton {
         private final String clave;
+        private final FontIcon icono;
         private boolean activo;
 
-        NavButton(String texto, String clave) {
+        NavButton(String texto, String clave, FontIcon icono) {
             super(texto);
             this.clave = clave;
+            this.icono = icono;
             setHorizontalAlignment(SwingConstants.LEFT);
             setAlignmentX(Component.LEFT_ALIGNMENT);
             setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
@@ -277,11 +281,20 @@ public class MainShell extends JFrame {
                 g2.fillRoundRect(0, 6, 3, getHeight() - 12, 3, 3);
             }
 
+            Color colorTexto = activo || hover ? GalaxTheme.ACCION_PRIMARIA : GalaxTheme.TEXTO_PRINCIPAL;
+            int textoX = 16;
+            if (icono != null) {
+                icono.setIconColor(colorTexto);
+                int iconY = (getHeight() - icono.getIconHeight()) / 2;
+                icono.paintIcon(this, g2, 16, iconY);
+                textoX = 16 + icono.getIconWidth() + 10;
+            }
+
             g2.setFont(GalaxTheme.FUENTE_BODY_BOLD);
             FontMetrics fm = g2.getFontMetrics();
             int ty = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
-            g2.setColor(activo || hover ? GalaxTheme.ACCION_PRIMARIA : GalaxTheme.TEXTO_PRINCIPAL);
-            g2.drawString(getText(), 16, ty);
+            g2.setColor(colorTexto);
+            g2.drawString(getText(), textoX, ty);
             g2.dispose();
         }
 

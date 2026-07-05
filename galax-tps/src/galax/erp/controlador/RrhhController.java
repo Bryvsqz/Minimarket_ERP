@@ -12,6 +12,7 @@ import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * RrhhController — lógica de negocio del módulo Recursos Humanos (M5).
@@ -47,6 +48,7 @@ public class RrhhController {
     private static final PlanillaDAO   planillaDAO   = new PlanillaDAO();
     private static final EvaluacionDAO evaluacionDAO = new EvaluacionDAO();
     private static final GastoDAO      gastoDAO      = new GastoDAO();   // gasto PERSONAL al pagar planilla
+    private static final UsuarioDAO    usuarioDAO    = new UsuarioDAO(); // cuenta vinculada / evaluador
 
     // ── Períodos ─────────────────────────────────────────────────────────────
 
@@ -155,21 +157,35 @@ public class RrhhController {
         }
     }
 
-    public static ResultadoRRHH darDeBajaEmpleado(String token, int idEmpleado) {
+    /** Baja lógica (INACTIVO) o reactivación (ACTIVO) del empleado. */
+    public static ResultadoRRHH cambiarEstadoEmpleado(String token, int idEmpleado, String estado) {
         if (!GestorSesion.esValido(token))
             return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO, "Sesión inválida.");
         if (!GestorSesion.getUsuario(token).esAdministrador())
             return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO,
-                "Solo el Administrador puede dar de baja empleados.");
+                "Solo el Administrador puede cambiar el estado de empleados.");
+        if (!"ACTIVO".equals(estado) && !"INACTIVO".equals(estado))
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.DATO_INVALIDO,
+                "Estado inválido: " + estado);
         try {
             return BaseDAO.enTransaccion(conn -> {
-                empleadoDAO.darDeBaja(conn, idEmpleado);
-                return ResultadoRRHH.ok("Empleado dado de baja correctamente.");
+                empleadoDAO.cambiarEstado(conn, idEmpleado, estado);
+                return ResultadoRRHH.ok("INACTIVO".equals(estado)
+                    ? "Empleado dado de baja correctamente."
+                    : "Empleado reactivado correctamente.");
             });
         } catch (Exception ex) {
             return ResultadoRRHH.error(ResultadoRRHH.Estado.ERROR_SISTEMA,
-                "Error al dar de baja: " + ex.getMessage());
+                "Error al cambiar el estado: " + ex.getMessage());
         }
+    }
+
+    /** Cuenta de acceso vinculada al empleado (sección solo lectura del diálogo). */
+    public static Usuario obtenerUsuarioDeEmpleado(String token, int idUsuario) {
+        if (!GestorSesion.esValido(token)) return null;
+        try {
+            return BaseDAO.enTransaccion(conn -> usuarioDAO.obtenerPorId(conn, idUsuario));
+        } catch (Exception e) { return null; }
     }
 
     // =========================================================================
@@ -411,11 +427,38 @@ public class RrhhController {
     //   RF-RH-04: Evaluación de desempeño
     // =========================================================================
 
-    /** Criterios estándar de evaluación para el minimarket Galax. */
+    /** Criterios estándar de evaluación para el minimarket Galax
+     *  (espejo de galax_evaluacion_desempeno.html). */
     public static final String[] CRITERIOS = {
-        "PUNTUALIDAD", "ATENCION_CLIENTE", "TRABAJO_EN_EQUIPO",
-        "PRODUCTIVIDAD", "INICIATIVA", "PRESENTACION", "EXACTITUD_CAJA"
+        "PUNTUALIDAD_ASISTENCIA", "ATENCION_CLIENTE", "TRABAJO_EQUIPO_ACTITUD",
+        "RESPONSABILIDAD_NORMAS", "HONESTIDAD_INTEGRIDAD",
+        "MANEJO_INVENTARIO_ORDEN", "EXACTITUD_CAJA"
     };
+
+    /** Etiquetas de UI por código de criterio. Incluye los códigos legados que ya
+     *  quedaron persistidos en detalle_evaluacion antes del rediseño del mockup. */
+    private static final Map<String, String> ETIQUETAS_CRITERIO = Map.ofEntries(
+        Map.entry("PUNTUALIDAD_ASISTENCIA",  "Puntualidad y asistencia"),
+        Map.entry("ATENCION_CLIENTE",        "Atención al cliente"),
+        Map.entry("TRABAJO_EQUIPO_ACTITUD",  "Trabajo en equipo y actitud"),
+        Map.entry("RESPONSABILIDAD_NORMAS",  "Responsabilidad y cumplimiento de normas"),
+        Map.entry("HONESTIDAD_INTEGRIDAD",   "Honestidad e integridad"),
+        Map.entry("MANEJO_INVENTARIO_ORDEN", "Manejo de inventario y orden"),
+        Map.entry("EXACTITUD_CAJA",          "Exactitud en caja (solo Cajero)"),
+        Map.entry("PUNTUALIDAD",             "Puntualidad"),
+        Map.entry("TRABAJO_EN_EQUIPO",       "Trabajo en equipo"),
+        Map.entry("PRODUCTIVIDAD",           "Productividad"),
+        Map.entry("INICIATIVA",              "Iniciativa"),
+        Map.entry("PRESENTACION",            "Presentación")
+    );
+
+    /** Etiqueta legible de un criterio, con fallback genérico para códigos desconocidos. */
+    public static String etiquetaCriterio(String codigo) {
+        String etiqueta = ETIQUETAS_CRITERIO.get(codigo);
+        if (etiqueta != null) return etiqueta;
+        String s = codigo.replace('_', ' ').toLowerCase();
+        return s.isEmpty() ? codigo : Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
 
     public static List<Object[]> listarEvaluaciones(String token, String periodo) {
         if (!GestorSesion.esValido(token)) return List.of();
@@ -528,5 +571,19 @@ public class RrhhController {
         try {
             return BaseDAO.enTransaccion(conn -> evaluacionDAO.obtenerDetalles(conn, idEvaluacion));
         } catch (Exception e) { return List.of(); }
+    }
+
+    /** Cabecera de una evaluación + nombre del evaluador (diálogo de detalle).
+     *  Devuelve {Evaluacion, String usuarioEvaluador} o null si no existe. */
+    public static Object[] obtenerEvaluacion(String token, int idEvaluacion) {
+        if (!GestorSesion.esValido(token)) return null;
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                Evaluacion ev = evaluacionDAO.buscarPorId(conn, idEvaluacion);
+                if (ev == null) return null;
+                Usuario evaluador = usuarioDAO.obtenerPorId(conn, ev.getIdEvaluador());
+                return new Object[]{ev, evaluador != null ? evaluador.getUsuario() : "—"};
+            });
+        } catch (Exception e) { return null; }
     }
 }

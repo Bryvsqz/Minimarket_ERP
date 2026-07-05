@@ -355,7 +355,7 @@ public class PresupuestoPanel extends JPanel {
         JPanel botones = new JPanel(new FlowLayout(FlowLayout.RIGHT, 9, 12));
         botones.setBackground(GalaxTheme.FONDO_PRINCIPAL);
         botones.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, GalaxTheme.BORDE));
-        JButton btnCancel = GalaxTheme.botonGhost("Cancelar");
+        JButton btnCancel = GalaxTheme.botonSecundario("Cancelar");
         JButton btnGuardar = GalaxTheme.botonPrimario("Guardar");
 
         btnCancel.addActionListener(e -> dlg.dispose());

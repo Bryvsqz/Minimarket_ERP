@@ -8,6 +8,7 @@ import galax.erp.dominio.Usuario;
 import galax.erp.seguridad.GestorSesion;
 import galax.erp.vista.componentes.Componentes;
 import galax.util.GalaxTheme;
+import galax.util.Iconos;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -78,7 +79,9 @@ public class RecepcionPanel extends JPanel {
 
         JPanel der = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         der.setOpaque(false);
-        JButton btnRefrescar = GalaxTheme.botonGhost("Actualizar");
+        JButton btnRefrescar = GalaxTheme.botonSecundario("Actualizar");
+        btnRefrescar.setIcon(Iconos.gris("rotate", 13));
+        btnRefrescar.setIconTextGap(6);
         btnRefrescar.addActionListener(e -> cargar());
         der.add(btnRefrescar);
         if (puedeRecibir) {

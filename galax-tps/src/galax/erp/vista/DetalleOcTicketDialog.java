@@ -71,7 +71,7 @@ public class DetalleOcTicketDialog extends JDialog {
         pie.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, GalaxTheme.BORDE));
         JButton btnExportar = GalaxTheme.botonSecundario("Exportar PDF");
         btnExportar.addActionListener(e -> exportar());
-        JButton btnCerrar = GalaxTheme.botonGhost("Cerrar");
+        JButton btnCerrar = GalaxTheme.botonSecundario("Cerrar");
         btnCerrar.addActionListener(e -> dispose());
         pie.add(btnExportar);
         pie.add(btnCerrar);

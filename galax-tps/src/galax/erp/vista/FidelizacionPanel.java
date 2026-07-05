@@ -106,7 +106,7 @@ public class FidelizacionPanel extends JPanel {
         fila.add(lblEstado);
 
         if (esAdmin) {
-            JButton descartar = GalaxTheme.botonGhost("Descartar");
+            JButton descartar = GalaxTheme.botonSecundario("Descartar");
             descartar.addActionListener(e -> cargar());
             JButton guardar = GalaxTheme.botonPrimario("Guardar cambios");
             guardar.addActionListener(e -> guardar());

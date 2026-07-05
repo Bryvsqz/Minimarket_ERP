@@ -185,10 +185,11 @@ public class EvaluacionDAO extends BaseDAO {
         }
     }
 
-    /** Detalles de criterios de una evaluación. */
+    /** Detalles de criterios de una evaluación, en el orden en que se registraron
+     *  (= orden de RrhhController.CRITERIOS, el mismo del mockup). */
     public List<DetalleEvaluacion> obtenerDetalles(Connection conn, int idEvaluacion) throws SQLException {
         String sql = "SELECT id_detalle_eval, id_evaluacion, criterio, puntaje " +
-                     "FROM detalle_evaluacion WHERE id_evaluacion=? ORDER BY criterio";
+                     "FROM detalle_evaluacion WHERE id_evaluacion=? ORDER BY id_detalle_eval";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, idEvaluacion);
             try (ResultSet rs = ps.executeQuery()) {

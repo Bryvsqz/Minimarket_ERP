@@ -104,7 +104,7 @@ public class SegmentosConfigDialog extends JDialog {
         lblEstado = new JLabel(" ");
         lblEstado.setFont(GalaxTheme.FUENTE_CAPTION);
         lblEstado.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
-        JButton descartar = GalaxTheme.botonGhost("Descartar");
+        JButton descartar = GalaxTheme.botonSecundario("Descartar");
         descartar.addActionListener(e -> cargar());
         JButton guardar = GalaxTheme.botonPrimario("Guardar cambios");
         guardar.addActionListener(e -> guardar());

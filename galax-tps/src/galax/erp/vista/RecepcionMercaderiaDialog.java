@@ -338,7 +338,7 @@ public class RecepcionMercaderiaDialog extends JDialog {
         JPanel p = new JPanel(new FlowLayout(FlowLayout.RIGHT, 9, 12));
         p.setBackground(GalaxTheme.FONDO_PRINCIPAL);
         p.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, GalaxTheme.BORDE));
-        JButton btnCancelar = GalaxTheme.botonGhost("Cancelar");
+        JButton btnCancelar = GalaxTheme.botonSecundario("Cancelar");
         btnCancelar.addActionListener(e -> dispose());
         JButton btnRegistrar = GalaxTheme.botonPrimario("Confirmar recepción");
         btnRegistrar.addActionListener(e -> registrar());

@@ -12,6 +12,7 @@ import galax.erp.util.ExportadorErp.Doc;
 import galax.erp.vista.componentes.Componentes;
 import galax.erp.vista.componentes.PanelColumna;
 import galax.util.GalaxTheme;
+import galax.util.Iconos;
 
 import org.knowm.xchart.CategoryChart;
 import org.knowm.xchart.CategoryChartBuilder;
@@ -67,8 +68,6 @@ public class ResumenFinanzasPanel extends JPanel {
         raiz.setBackground(GalaxTheme.FONDO_PRINCIPAL);
         raiz.setBorder(new EmptyBorder(6, 2, 6, 2));
 
-        raiz.add(construirEncabezado());
-        raiz.add(Box.createRigidArea(new Dimension(0, 10)));
         raiz.add(construirKpis(er));
         raiz.add(Box.createRigidArea(new Dimension(0, 13)));
 
@@ -79,6 +78,8 @@ public class ResumenFinanzasPanel extends JPanel {
         raiz.add(Box.createRigidArea(new Dimension(0, 13)));
 
         raiz.add(construirBarraPresupuesto(presupuesto));
+        raiz.add(Box.createRigidArea(new Dimension(0, 13)));
+        raiz.add(construirPieCierre());
 
         JScrollPane sp = new JScrollPane(raiz, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
             JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
@@ -91,13 +92,16 @@ public class ResumenFinanzasPanel extends JPanel {
         actualizarRango();
     }
 
-    /** Barra superior: solo el botón "Cierre mensual" (documento consolidado del período). */
-    private JComponent construirEncabezado() {
+    /** Pie del dashboard: el botón "Cierre mensual" (documento consolidado del
+     *  período) va al final para no robar alto a los gráficos. */
+    private JComponent construirPieCierre() {
         JPanel p = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
         p.setOpaque(false);
         p.setAlignmentX(Component.LEFT_ALIGNMENT);
-        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
+        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
         JButton btnCierre = GalaxTheme.botonSecundario("Cierre mensual");
+        btnCierre.setIcon(Iconos.gris("exportar", 13));
+        btnCierre.setIconTextGap(6);
         btnCierre.addActionListener(e -> generarCierreMensual());
         p.add(btnCierre);
         return p;

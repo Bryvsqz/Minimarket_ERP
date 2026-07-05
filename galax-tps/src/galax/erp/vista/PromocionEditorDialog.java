@@ -200,7 +200,7 @@ public class PromocionEditorDialog extends JDialog {
         pie.setBorder(BorderFactory.createCompoundBorder(
             BorderFactory.createMatteBorder(1, 0, 0, 0, GalaxTheme.BORDE),
             new EmptyBorder(10, 18, 10, 18)));
-        JButton cancelar = GalaxTheme.botonGhost("Cancelar");
+        JButton cancelar = GalaxTheme.botonSecundario("Cancelar");
         cancelar.addActionListener(e -> dispose());
         JButton guardar = GalaxTheme.botonPrimario("Guardar promoción");
         guardar.addActionListener(e -> guardar());

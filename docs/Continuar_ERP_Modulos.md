@@ -138,7 +138,11 @@ La lógica de negocio vive en el controlador, **nunca** en la vista (igual que e
 ## Stack y cómo compilar/ejecutar (sin Maven)
 
 Java Swing + FlatLaf (`galax-tps/lib/flatlaf-3.5.4.jar`) + driver JDBC
-(`galax-tps/lib/postgresql-42.7.11.jar`). Requiere la BD levantada (`docker compose up -d`).
+(`galax-tps/lib/postgresql-42.7.11.jar`) + XChart para los gráficos
+(`galax-tps/lib/xchart-3.8.7.jar`) + Ikonli para los íconos (pack Feather:
+`galax-tps/lib/ikonli-core-12.4.0.jar`, `ikonli-swing-12.4.0.jar`,
+`ikonli-feather-pack-12.4.0.jar`; fachada en `galax.util.Iconos`).
+Requiere la BD levantada (`docker compose up -d`).
 
 ```bash
 # Compilar toda la app desde la raíz del proyecto (galax.Main arrastra lo que usa):

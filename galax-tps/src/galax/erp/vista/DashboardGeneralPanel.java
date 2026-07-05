@@ -15,11 +15,13 @@ import galax.erp.dominio.Usuario;
 import galax.erp.vista.componentes.Componentes;
 import galax.erp.vista.componentes.Componentes.Tono;
 import galax.util.GalaxTheme;
+import galax.util.Iconos;
 
 import org.knowm.xchart.CategoryChart;
 import org.knowm.xchart.CategoryChartBuilder;
 import org.knowm.xchart.CategorySeries.CategorySeriesRenderStyle;
 import org.knowm.xchart.XChartPanel;
+import org.kordamp.ikonli.swing.FontIcon;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -129,16 +131,20 @@ public class DashboardGeneralPanel extends JPanel {
         lista.setLayout(new BoxLayout(lista, BoxLayout.Y_AXIS));
         lista.setOpaque(false);
         if (inv.bajoStock > 0)
-            lista.add(itemAtencion(inv.bajoStock + " producto(s) bajo stock mínimo", "Ver",
+            lista.add(itemAtencion(Iconos.icono("alerta", 14, GalaxTheme.ADVERTENCIA),
+                inv.bajoStock + " producto(s) bajo stock mínimo", "Ver",
                 () -> nav.accept("inventario", 5)));   // Reposición
         if (inv.porVencer30 > 0)
-            lista.add(itemAtencion(inv.porVencer30 + " lote(s) por vencer (≤ 30 días)", "Ver",
+            lista.add(itemAtencion(Iconos.icono("clock", 14, GalaxTheme.ADVERTENCIA),
+                inv.porVencer30 + " lote(s) por vencer (≤ 30 días)", "Ver",
                 () -> nav.accept("inventario", 2)));   // Lotes / FEFO
         if (rechazadas > 0)
-            lista.add(itemAtencion(rechazadas + " orden(es) de compra rechazada(s)", "Corregir",
+            lista.add(itemAtencion(Iconos.icono("rechazado", 14, GalaxTheme.ACCION_CRITICA),
+                rechazadas + " orden(es) de compra rechazada(s)", "Corregir",
                 () -> nav.accept("compras", 2)));      // Órdenes de compra
         if (borrador > 0)
-            lista.add(itemAtencion(borrador + " orden(es) de compra en borrador", "Ver",
+            lista.add(itemAtencion(Iconos.icono("borrador", 14, GalaxTheme.TEXTO_SECUNDARIO),
+                borrador + " orden(es) de compra en borrador", "Ver",
                 () -> nav.accept("compras", 2)));
         if (inv.bajoStock == 0 && inv.porVencer30 == 0 && rechazadas == 0 && borrador == 0) {
             JLabel sinPendientes = new JLabel("Sin pendientes por ahora.");
@@ -151,14 +157,15 @@ public class DashboardGeneralPanel extends JPanel {
         return card;
     }
 
-    private JPanel itemAtencion(String titulo, String accion, Runnable onClick) {
+    private JPanel itemAtencion(Icon icono, String titulo, String accion, Runnable onClick) {
         JPanel fila = new JPanel(new BorderLayout());
         fila.setOpaque(false);
         fila.setBorder(BorderFactory.createCompoundBorder(
             BorderFactory.createMatteBorder(0, 0, 1, 0, GalaxTheme.BORDE_SUTIL),
             new EmptyBorder(10, 2, 10, 2)));
 
-        JLabel l = new JLabel("•  " + titulo);
+        JLabel l = new JLabel(titulo, icono, SwingConstants.LEFT);
+        l.setIconTextGap(8);
         l.setFont(GalaxTheme.FUENTE_BODY);
         l.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
 
@@ -188,16 +195,19 @@ public class DashboardGeneralPanel extends JPanel {
 
         JPanel botones = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         botones.setOpaque(false);
-        botones.add(accesoBtn("Registrar ingreso", () -> nav.accept("inventario", 2)));
-        botones.add(accesoBtn("Nueva orden", () -> nav.accept("compras", 2)));
-        botones.add(accesoBtn("Nuevo producto", () -> nav.accept("inventario", 1)));
-        botones.add(accesoBtn("Nuevo empleado", () -> nav.accept("rrhh", 1)));
+        botones.add(accesoBtn("Nueva orden", "plus", () -> nav.accept("compras", 2)));
+        botones.add(accesoBtn("Nuevo producto", "box", () -> nav.accept("inventario", 1)));
+        botones.add(accesoBtn("Nuevo empleado", "empleado", () -> nav.accept("rrhh", 1)));
         card.add(botones, BorderLayout.CENTER);
         return card;
     }
 
-    private JButton accesoBtn(String texto, Runnable onClick) {
-        JButton b = GalaxTheme.botonGhost(texto);
+    /** Botón visible (blanco + borde), como el mockup: antes era un botonGhost (link
+     *  sin fondo ni borde) que se leía como "palabras flotantes". */
+    private JButton accesoBtn(String texto, String icono, Runnable onClick) {
+        JButton b = GalaxTheme.botonSecundario(texto);
+        b.setIcon(Iconos.gris(icono, 13));
+        b.setIconTextGap(6);
         b.addActionListener(e -> onClick.run());
         return b;
     }
@@ -243,69 +253,104 @@ public class DashboardGeneralPanel extends JPanel {
         raiz.add(construirTendencia(mesVentas));
     }
 
-    /** "La ruta del negocio": 5 tarjetas con KPI real; cada una navega al dashboard del módulo. */
+    /** Gris claro de las flechitas entre cards (--color-border-primary del mockup). */
+    private static final Color CHEVRON_GRIS = new Color(0xCE, 0xD4, 0xDA);
+
+    /**
+     * "La ruta del negocio": caption + 5 tarjetas (con el mismo ícono que su entrada
+     * del sidebar) separadas por una flecha, espejo de galax_dashboard_gerente_torre_control.html.
+     * Sin card contenedora (a diferencia de "Requiere tu atención"): el caption flota
+     * igual que "Accesos rápidos" en el dashboard del administrador.
+     */
     private JPanel rutaDelNegocio(ResumenCompras compras, ResumenInventario inv, Integer pctMeta,
                                   EstadoResultados er, int evalPendientes, BiConsumer<String, Integer> nav) {
-        JPanel card = new JPanel(new BorderLayout(0, 12));
-        card.setBackground(GalaxTheme.FONDO_PANEL);
-        card.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(GalaxTheme.BORDE, 1, true),
-            new EmptyBorder(18, 20, 18, 20)));
-        card.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JPanel raiz = new JPanel(new BorderLayout(0, 7));
+        raiz.setOpaque(false);
+        raiz.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         JLabel t = new JLabel("La ruta del negocio");
-        t.setFont(GalaxTheme.FUENTE_SUBTITULO);
-        t.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
-        card.add(t, BorderLayout.NORTH);
+        t.setFont(GalaxTheme.FUENTE_CAPTION);
+        t.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
+        raiz.add(t, BorderLayout.NORTH);
 
         int alertasInv = inv.bajoStock + inv.porVencer30;
-        JPanel pasos = new JPanel(new GridLayout(1, 5, 12, 0));
-        pasos.setOpaque(false);
-        pasos.add(pasoRuta("Compras", String.valueOf(compras.ocPorAprobar), "por aprobar",
-            () -> nav.accept("compras", 0)));
-        pasos.add(pasoRuta("Inventario", String.valueOf(alertasInv), "alertas",
-            () -> nav.accept("inventario", 0)));
-        pasos.add(pasoRuta("Ventas", pctMeta != null ? pctMeta + "%" : "—", "de meta",
-            () -> nav.accept("ventas", 0)));
-        pasos.add(pasoRuta("Finanzas", er != null ? er.pctMargen() + "%" : "—", "margen",
-            () -> nav.accept("finanzas", 0)));
-        pasos.add(pasoRuta("RR. HH.", String.valueOf(evalPendientes),
-            evalPendientes == 1 ? "evaluación" : "evaluaciones", () -> nav.accept("rrhh", 0)));
-        card.add(pasos, BorderLayout.CENTER);
-        return card;
+        JPanel[] pasos = {
+            pasoRuta("truck", "Compras", String.valueOf(compras.ocPorAprobar), "por aprobar",
+                GalaxTheme.ADVERTENCIA, () -> nav.accept("compras", 0)),
+            pasoRuta("box", "Inventario", String.valueOf(alertasInv), "alertas",
+                GalaxTheme.ADVERTENCIA, () -> nav.accept("inventario", 0)),
+            pasoRuta("cart", "Ventas", pctMeta != null ? pctMeta + "%" : "—", "de meta",
+                GalaxTheme.EXITO, () -> nav.accept("ventas", 0)),
+            pasoRuta("dollar", "Finanzas", er != null ? er.pctMargen() + "%" : "—", "margen",
+                GalaxTheme.TEXTO_SECUNDARIO, () -> nav.accept("finanzas", 0)),
+            pasoRuta("users", "RR. HH.", String.valueOf(evalPendientes),
+                evalPendientes == 1 ? "evaluación" : "evaluaciones",
+                GalaxTheme.ADVERTENCIA, () -> nav.accept("rrhh", 0)),
+        };
+
+        JPanel fila = new JPanel(new GridBagLayout());
+        fila.setOpaque(false);
+        GridBagConstraints gbcCard = new GridBagConstraints();
+        gbcCard.fill = GridBagConstraints.BOTH;
+        gbcCard.weightx = 1.0;
+        gbcCard.gridy = 0;
+        GridBagConstraints gbcFlecha = new GridBagConstraints();
+        gbcFlecha.weightx = 0;
+        gbcFlecha.gridy = 0;
+        gbcFlecha.insets = new Insets(0, 3, 0, 3);
+        int col = 0;
+        for (int i = 0; i < pasos.length; i++) {
+            gbcCard.gridx = col++;
+            fila.add(pasos[i], gbcCard);
+            if (i < pasos.length - 1) {
+                JLabel flecha = new JLabel(Iconos.icono("chevron", 14, CHEVRON_GRIS));
+                gbcFlecha.gridx = col++;
+                fila.add(flecha, gbcFlecha);
+            }
+        }
+        raiz.add(fila, BorderLayout.CENTER);
+        return raiz;
     }
 
-    private JPanel pasoRuta(String titulo, String valor, String detalle, Runnable onClick) {
+    /** Una tarjeta de la ruta: ícono del módulo (mismo que el sidebar), título gris,
+     *  valor grande y detalle en el color que corresponda a su urgencia. */
+    private JPanel pasoRuta(String icono, String titulo, String valor, String detalle,
+                            Color colorDetalle, Runnable onClick) {
         JPanel p = new JPanel();
         p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
-        p.setBackground(GalaxTheme.FONDO_PRINCIPAL);
+        p.setBackground(GalaxTheme.FONDO_PANEL);
         p.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(GalaxTheme.BORDE_SUTIL, 1, true),
-            new EmptyBorder(12, 12, 12, 12)));
+            BorderFactory.createLineBorder(GalaxTheme.BORDE, 1, true),
+            new EmptyBorder(10, 6, 10, 6)));
         p.setCursor(new Cursor(Cursor.HAND_CURSOR));
         p.addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent e) { onClick.run(); }
         });
 
-        JLabel t = new JLabel(titulo);
-        t.setFont(GalaxTheme.FUENTE_BODY_BOLD);
-        t.setForeground(GalaxTheme.ACCION_PRIMARIA);
-        t.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JLabel li = new JLabel(Iconos.icono(icono, 18, GalaxTheme.ACCION_SECUNDARIA));
+        li.setAlignmentX(Component.CENTER_ALIGNMENT);
 
-        JLabel v = new JLabel(valor);
+        JLabel t = new JLabel(titulo, SwingConstants.CENTER);
+        t.setFont(GalaxTheme.FUENTE_CAPTION);
+        t.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
+        t.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+        JLabel v = new JLabel(valor, SwingConstants.CENTER);
         v.setFont(new Font("Segoe UI", Font.PLAIN, 17));
         v.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
-        v.setAlignmentX(Component.LEFT_ALIGNMENT);
+        v.setAlignmentX(Component.CENTER_ALIGNMENT);
 
-        JLabel d = new JLabel(detalle);
+        JLabel d = new JLabel(detalle, SwingConstants.CENTER);
         d.setFont(GalaxTheme.FUENTE_CAPTION);
-        d.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
-        d.setAlignmentX(Component.LEFT_ALIGNMENT);
+        d.setForeground(colorDetalle);
+        d.setAlignmentX(Component.CENTER_ALIGNMENT);
 
+        p.add(li);
+        p.add(Box.createRigidArea(new Dimension(0, 4)));
         p.add(t);
-        p.add(Box.createRigidArea(new Dimension(0, 5)));
-        p.add(v);
         p.add(Box.createRigidArea(new Dimension(0, 3)));
+        p.add(v);
+        p.add(Box.createRigidArea(new Dimension(0, 2)));
         p.add(d);
         return p;
     }

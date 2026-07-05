@@ -191,7 +191,7 @@ public class ClienteFichaDialog extends JDialog {
             BorderFactory.createMatteBorder(1, 0, 0, 0, GalaxTheme.BORDE),
             new EmptyBorder(10, 18, 10, 18)));
 
-        JButton aceptar = GalaxTheme.botonGhost("Aceptar");
+        JButton aceptar = GalaxTheme.botonSecundario("Aceptar");
         aceptar.addActionListener(e -> dispose());
         pie.add(aceptar);
 

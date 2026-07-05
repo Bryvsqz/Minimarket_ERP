@@ -59,11 +59,12 @@ public class EmpleadoDAO extends BaseDAO {
         }
     }
 
-    /** Borrado lógico: cambia estado a INACTIVO. */
-    public void darDeBaja(Connection conn, int idEmpleado) throws SQLException {
+    /** Cambia el estado del empleado (baja lógica = INACTIVO, reactivar = ACTIVO). */
+    public void cambiarEstado(Connection conn, int idEmpleado, String estado) throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement(
-                "UPDATE empleado SET estado='INACTIVO' WHERE id_empleado=?")) {
-            ps.setInt(1, idEmpleado);
+                "UPDATE empleado SET estado=? WHERE id_empleado=?")) {
+            ps.setString(1, estado);
+            ps.setInt(2, idEmpleado);
             ps.executeUpdate();
         }
     }

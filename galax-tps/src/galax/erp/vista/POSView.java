@@ -9,6 +9,7 @@ import galax.erp.controlador.VentaController;
 import galax.erp.dominio.*;
 import galax.erp.seguridad.GestorSesion;
 import galax.util.GalaxTheme;
+import galax.util.Iconos;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -268,7 +269,7 @@ public class POSView extends JFrame {
         labelClientePuntos.setAlignmentX(Component.LEFT_ALIGNMENT);
         panel.add(labelClientePuntos);
         panel.add(Box.createRigidArea(new Dimension(0, 8)));
-        JButton btnCanjear = botonAccion("F7  Canjear puntos");
+        JButton btnCanjear = botonAccion("F7  Canjear puntos", "gift", AMBAR_TEXTO, AMBAR_BORDE);
         btnCanjear.addActionListener(e -> abrirCanje());
         panel.add(btnCanjear);
 
@@ -297,11 +298,12 @@ public class POSView extends JFrame {
         // ── Modificar ticket ──
         panel.add(seccionHeader("Modificar ticket  [F4 Buscar · F3 Borrar]"));
         panel.add(Box.createRigidArea(new Dimension(0, 8)));
-        JButton btnBuscar = botonAccion("F4  Búsqueda manual");
+        JButton btnBuscar = botonAccion("F4  Búsqueda manual", "search");
         btnBuscar.addActionListener(e -> abrirBusquedaManual());
         panel.add(btnBuscar);
         panel.add(Box.createRigidArea(new Dimension(0, 6)));
-        JButton btnBorrar = botonAccion("F3  Borrar producto");
+        JButton btnBorrar = botonAccion("F3  Borrar producto", "trash",
+            GalaxTheme.ACCION_CRITICA, CRITICO_BORDE);
         btnBorrar.addActionListener(e -> borrarProductos());
         panel.add(btnBorrar);
 
@@ -316,7 +318,8 @@ public class POSView extends JFrame {
         btnEfectivo.addActionListener(e -> cobrarEfectivo());
         panel.add(btnEfectivo);
         panel.add(Box.createRigidArea(new Dimension(0, 8)));
-        JButton btnDigital = botonAccion("F2  Cobrar Yape / Plin");
+        JButton btnDigital = botonAccion("F2  Cobrar Yape / Plin", "smartphone",
+            GalaxTheme.ACCION_PRIMARIA, GalaxTheme.ACCION_PRIMARIA);
         btnDigital.addActionListener(e -> cobrarDigital());
         panel.add(btnDigital);
 
@@ -325,15 +328,15 @@ public class POSView extends JFrame {
         // ── Otras opciones ──
         panel.add(seccionHeader("Otras opciones"));
         panel.add(Box.createRigidArea(new Dimension(0, 8)));
-        JButton btnCierre = botonAccion("Cierre de caja");
+        JButton btnCierre = botonAccion("Cierre de caja", "lock");
         btnCierre.addActionListener(e -> new CierreCajaView(token).setVisible(true));
         panel.add(btnCierre);
         panel.add(Box.createRigidArea(new Dimension(0, 6)));
-        JButton btnDevoluciones = botonAccion("Devoluciones");
+        JButton btnDevoluciones = botonAccion("Devoluciones", "devolver");
         btnDevoluciones.addActionListener(e -> new DevolucionesView(token).setVisible(true));
         panel.add(btnDevoluciones);
         panel.add(Box.createRigidArea(new Dimension(0, 6)));
-        JButton btnReimprimir = botonAccion("Reimprimir ticket");
+        JButton btnReimprimir = botonAccion("Reimprimir ticket", "printer");
         btnReimprimir.addActionListener(e -> new ReimpresionView(token).setVisible(true));
         panel.add(btnReimprimir);
 
@@ -673,8 +676,20 @@ public class POSView extends JFrame {
         return l;
     }
 
-    private JButton botonAccion(String texto) {
-        JButton b = GalaxTheme.botonSecundario(texto);
+    // Acentos de contexto del mockup (galax_pos_extendido.html): "Canjear puntos" en
+    // ámbar y "Borrar producto" en rojo crítico llevan su propio texto + borde de color.
+    private static final Color AMBAR_TEXTO   = new Color(0x85, 0x4F, 0x0B);
+    private static final Color AMBAR_BORDE   = new Color(0xE8, 0xCF, 0x9A);
+    private static final Color CRITICO_BORDE = new Color(0xE9, 0xB7, 0xB7);
+
+    private JButton botonAccion(String texto, String icono) {
+        return botonAccion(texto, icono, GalaxTheme.TEXTO_PRINCIPAL, GalaxTheme.BORDE);
+    }
+
+    private JButton botonAccion(String texto, String icono, Color colorTexto, Color colorBorde) {
+        JButton b = GalaxTheme.botonSecundario(texto, colorTexto, colorBorde);
+        b.setIcon(Iconos.icono(icono, 14, colorTexto));
+        b.setIconTextGap(8);
         b.setAlignmentX(Component.LEFT_ALIGNMENT);
         b.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
         return b;
