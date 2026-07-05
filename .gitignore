@@ -4,18 +4,14 @@ out/
 bin/
 *.class
 
-# ===== Temporales del FileManager =====
-# Escrituras atómicas .txt.tmp del TPS (basura transitoria).
+# ===== Temporales =====
 *.tmp
 
-# ===== Respaldos auto-generados =====
-# BackupManager crea copias con timestamp en data/backups. Son regenerables
-# en tiempo de ejecución; no forman parte del código fuente.
-data/backups/
-
-# ===== Config local de Claude Code =====
+# ===== Claude Code =====
 # settings.local.json es específico de cada máquina (permisos locales).
 .claude/settings.local.json
+# graphify-out/ es salida generada del skill graphify (grafo de conocimiento).
+graphify-out/
 
 # ===== Dependencias =====
 # Los .jar de /lib SÍ se versionan (FlatLaf y, próximamente, el driver JDBC de
