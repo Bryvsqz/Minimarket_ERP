@@ -100,7 +100,7 @@ public class InventarioController {
             BigDecimal precioVenta, BigDecimal costoPromedio,
             int stockMinimo, boolean esPerecible) {
 
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR))
+        if (!GestorSesion.tieneCapacidadAdmin(token))
             return ResultadoInventario.error(ResultadoInventario.Estado.NO_AUTORIZADO,
                 "Solo el administrador puede crear productos.");
         if (codigoBarras == null || codigoBarras.isBlank())
@@ -143,7 +143,7 @@ public class InventarioController {
             BigDecimal precioVenta, BigDecimal costoPromedio,
             int stockMinimo, boolean esPerecible, String estado) {
 
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR))
+        if (!GestorSesion.tieneCapacidadAdmin(token))
             return ResultadoInventario.error(ResultadoInventario.Estado.NO_AUTORIZADO,
                 "Solo el administrador puede editar productos.");
         try {
@@ -298,7 +298,7 @@ public class InventarioController {
     public static ResultadoInventario registrarBaja(String token,
             int idProducto, Integer idLote, int cantidad, String motivo) {
 
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR) &&
+        if (!GestorSesion.tieneCapacidadAdmin(token) &&
             !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
             return ResultadoInventario.error(ResultadoInventario.Estado.NO_AUTORIZADO,
                 "Solo el administrador o gerente pueden registrar bajas.");

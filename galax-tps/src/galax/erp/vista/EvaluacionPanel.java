@@ -35,7 +35,7 @@ public class EvaluacionPanel extends JPanel {
 
     public EvaluacionPanel(String token) {
         this.token     = token;
-        this.esAdmin   = GestorSesion.getUsuario(token).esAdministrador();
+        this.esAdmin   = GestorSesion.getUsuario(token).tieneCapacidadAdmin();
         this.esGerente = GestorSesion.getUsuario(token).esGerente();
 
         setLayout(new BorderLayout(0, 11));

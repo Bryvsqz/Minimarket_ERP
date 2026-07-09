@@ -43,6 +43,7 @@ public class MainShell extends JFrame {
     private ComprasModuloView comprasView;
     private FinanzasModuloView finanzasView;
     private RrhhModuloView rrhhView;
+    private DashboardGeneralPanel dashboardView;
 
     public MainShell(String token, Usuario usuario) {
         this.token = token;
@@ -168,10 +169,22 @@ public class MainShell extends JFrame {
     }
 
     private void seleccionar(String clave) {
+        // El dashboard general se reconstruye al entrar: así refleja en tiempo real los
+        // cambios hechos en los módulos (estado de un empleado, ventas del día, etc.).
+        if ("dashboard".equals(clave)) reconstruirDashboard();
         ((CardLayout) contenido.getLayout()).show(contenido, clave);
         for (NavButton b : navButtons) {
             b.setActivo(b.getClave().equals(clave));
         }
+    }
+
+    /** Rehace el panel del dashboard general con datos frescos de la BD. */
+    private void reconstruirDashboard() {
+        if (dashboardView != null) contenido.remove(dashboardView);
+        dashboardView = new DashboardGeneralPanel(token, usuario, this::navegar);
+        contenido.add(dashboardView, "dashboard");
+        contenido.revalidate();
+        contenido.repaint();
     }
 
     /** Navega a un módulo dejando activa una pestaña concreta. */
@@ -189,7 +202,7 @@ public class MainShell extends JFrame {
     // ==================================================================
 
     private void registrarPaneles() {
-        contenido.add(new DashboardGeneralPanel(token, usuario, this::navegar), "dashboard");
+        reconstruirDashboard();   // crea y registra el card "dashboard"
 
         // Ventas / CRM: vista de módulo con pestañas dentro de la shell (M1).
         ventasView = new VentasModuloView(token, usuario, () -> seleccionar("dashboard"));

@@ -112,14 +112,6 @@ public class RecepcionMercaderiaDialog extends JDialog {
         izq.add(titulo);
         izq.add(Componentes.pill(String.format("OC-%04d", oc.getId()), AZUL_FG, AZUL_BG));
         head.add(izq, BorderLayout.WEST);
-        JLabel cerrar = new JLabel("✕");
-        cerrar.setFont(GalaxTheme.FUENTE_BODY);
-        cerrar.setForeground(GalaxTheme.TEXTO_TERCIARIO);
-        cerrar.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        cerrar.addMouseListener(new MouseAdapter() {
-            @Override public void mouseClicked(MouseEvent e) { dispose(); }
-        });
-        head.add(cerrar, BorderLayout.EAST);
         norte.add(head);
         return norte;
     }

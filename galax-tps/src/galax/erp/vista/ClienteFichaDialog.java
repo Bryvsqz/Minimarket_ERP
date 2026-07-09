@@ -35,7 +35,7 @@ public class ClienteFichaDialog extends JDialog {
         super(owner, "Ficha del cliente", ModalityType.APPLICATION_MODAL);
         this.token = token;
         this.idCliente = idCliente;
-        this.esAdmin = GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR);
+        this.esAdmin = GestorSesion.tieneCapacidadAdmin(token);
         this.alCambiar = alCambiar;
 
         setSize(560, 540);

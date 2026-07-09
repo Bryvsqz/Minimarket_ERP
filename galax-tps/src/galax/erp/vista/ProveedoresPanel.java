@@ -6,6 +6,7 @@ import galax.erp.dominio.Usuario;
 import galax.erp.seguridad.GestorSesion;
 import galax.erp.vista.componentes.Componentes;
 import galax.util.GalaxTheme;
+import galax.util.Iconos;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -56,7 +57,7 @@ public class ProveedoresPanel extends JPanel {
 
     public ProveedoresPanel(String token) {
         this.token   = token;
-        this.esAdmin = GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR);
+        this.esAdmin = GestorSesion.tieneCapacidadAdmin(token);
 
         setLayout(new BorderLayout(0, 11));
         setBackground(GalaxTheme.FONDO_PRINCIPAL);
@@ -237,19 +238,17 @@ public class ProveedoresPanel extends JPanel {
             if (esAdmin && fila < filtrados.size()) {
                 boolean activo = Proveedor.ESTADO_ACTIVO.equals(filtrados.get(fila).getEstado());
                 if (activo) {
-                    wrap.add(icono("✎", "Editar"));
-                    wrap.add(icono("⊘", "Inactivar"));
+                    wrap.add(icono("edit", "Editar"));
+                    wrap.add(icono("inactivar", "Inactivar"));
                 } else {
-                    wrap.add(icono("↺", "Reactivar"));
+                    wrap.add(icono("rotate", "Reactivar"));
                 }
             }
             return wrap;
         }
 
-        private JLabel icono(String glifo, String tooltip) {
-            JLabel l = new JLabel(glifo);
-            l.setFont(new Font("Segoe UI", Font.PLAIN, 14));
-            l.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
+        private JLabel icono(String nombre, String tooltip) {
+            JLabel l = new JLabel(Iconos.gris(nombre, 15));
             l.setToolTipText(tooltip);
             return l;
         }

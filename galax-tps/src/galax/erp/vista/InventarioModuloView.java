@@ -30,27 +30,22 @@ public class InventarioModuloView extends JPanel {
     private final JPanel contenido = new JPanel(new CardLayout());
     private JLabel breadcrumbResto;
     private PestanasModulo pestanas;
-    /** Referencia al dashboard para refrescar su reposición al volver a la pestaña. */
-    private ResumenInventarioPanel resumenPanel;
+    private final String token;
+    private final Runnable irACompras;
+    private final ReposicionConfig reposConfig = new ReposicionConfig();
+    private JComponent resumenActual;
 
     public InventarioModuloView(String token, Usuario usuario, Runnable irADashboard, Runnable irACompras) {
+        this.token = token;
+        this.irACompras = irACompras;
         setLayout(new BorderLayout());
         setBackground(GalaxTheme.FONDO_PRINCIPAL);
         setBorder(new EmptyBorder(14, 20, 16, 20));
 
         add(construirNorte(irADashboard), BorderLayout.NORTH);
 
-        // Config compartida: la pestaña Reposición fija los rangos y el dashboard los usa.
-        ReposicionConfig reposConfig = new ReposicionConfig();
-
         contenido.setOpaque(false);
-        try {
-            resumenPanel = new ResumenInventarioPanel(token, irACompras, reposConfig);
-            contenido.add(resumenPanel, CLAVES[0]);
-        } catch (Exception e) {
-            System.err.println("[InventarioModuloView] resumen: " + e.getMessage());
-            contenido.add(panelError(), CLAVES[0]);
-        }
+        reconstruirResumen();
         contenido.add(envolver(() -> new CatalogoPanel(token)),                   CLAVES[1]);
         contenido.add(envolver(() -> new LotesFefoPanel(token)),                  CLAVES[2]);
         contenido.add(envolver(() -> new ValorizacionPanel(token)),               CLAVES[3]);
@@ -59,6 +54,14 @@ public class InventarioModuloView extends JPanel {
         add(contenido, BorderLayout.CENTER);
 
         mostrar(0);
+    }
+
+    /** Reconstruye el Resumen con datos frescos (en tiempo real, sin relogin). */
+    private void reconstruirResumen() {
+        if (resumenActual != null) contenido.remove(resumenActual);
+        resumenActual = envolver(() -> new ResumenInventarioPanel(token, irACompras, reposConfig));
+        contenido.add(resumenActual, CLAVES[0]);
+        contenido.revalidate();
     }
 
     private JComponent construirNorte(Runnable irADashboard) {
@@ -93,12 +96,12 @@ public class InventarioModuloView extends JPanel {
     }
 
     private void mostrar(int indice) {
+        // Al volver al dashboard, se reconstruye completo: KPIs frescos y la reposición
+        // recalculada con la config vigente (puede haber cambiado en la pestaña Reposición).
+        if (indice == 0) reconstruirResumen();
         ((CardLayout) contenido.getLayout()).show(contenido, CLAVES[indice]);
         if (breadcrumbResto != null)
             breadcrumbResto.setText("  ›  Inventario / Almacén  ›  " + NOMBRES[indice]);
-        // Al volver al dashboard, recalcula la reposición con la config vigente (puede
-        // haber cambiado en la pestaña Reposición): así ambas vistas siempre coinciden.
-        if (indice == 0 && resumenPanel != null) resumenPanel.refrescarReposicion();
     }
 
     /** Navegación programática (desde el dashboard general u otro módulo). */

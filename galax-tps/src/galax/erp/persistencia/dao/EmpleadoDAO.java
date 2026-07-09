@@ -89,6 +89,17 @@ public class EmpleadoDAO extends BaseDAO {
         }
     }
 
+    /** Empleado vinculado a una cuenta de usuario (relación 1:0..1), o null si no hay vínculo. */
+    public Empleado buscarPorIdUsuario(Connection conn, int idUsuario) throws SQLException {
+        String sql = "SELECT " + COLS + " FROM empleado WHERE id_usuario=?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, idUsuario);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? mapear(rs) : null;
+            }
+        }
+    }
+
     /** Lista todos los empleados activos, ordenados por apellidos. */
     public List<Empleado> listarActivos(Connection conn) throws SQLException {
         return listar(conn,

@@ -17,6 +17,7 @@ public class BajaInventario {
     private int id;
     private int idProducto;
     private Integer idLote;        // si perecible
+    private String numeroLote;     // N.° de lote de negocio (L-AAAA-NNN), si aplica
     private String nombreProducto; // snapshot
     private int cantidad;
     private String motivo;
@@ -30,6 +31,7 @@ public class BajaInventario {
     public int getId() { return id; }
     public int getIdProducto() { return idProducto; }
     public Integer getIdLote() { return idLote; }
+    public String getNumeroLote() { return numeroLote; }
     public String getNombreProducto() { return nombreProducto; }
     public int getCantidad() { return cantidad; }
     public String getMotivo() { return motivo; }
@@ -50,6 +52,7 @@ public class BajaInventario {
         if (idLote != null && idLote <= 0) throw new IllegalArgumentException("ID de lote inválido.");
         this.idLote = idLote;
     }
+    public void setNumeroLote(String numeroLote) { this.numeroLote = numeroLote; }
     public void setNombreProducto(String n) {
         if (n == null || n.isBlank()) throw new IllegalArgumentException("El nombre de producto no puede estar vacío.");
         this.nombreProducto = n;

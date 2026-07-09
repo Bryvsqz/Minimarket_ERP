@@ -182,7 +182,7 @@ public class FinanzasController {
 
     public static ResultadoFinanzas registrarGasto(String token, String categoria,
                                                    BigDecimal monto, LocalDate fecha,
-                                                   String descripcion) {
+                                                   String descripcion, String medioPago) {
         if (!GestorSesion.esValido(token))
             return ResultadoFinanzas.error(ResultadoFinanzas.Estado.NO_AUTORIZADO, "Sesión inválida.");
         try {
@@ -193,6 +193,7 @@ public class FinanzasController {
                 g.setMonto(monto);
                 g.setFecha(fecha);
                 g.setDescripcion(descripcion);
+                g.setMedioPago(medioPago);
                 g.setIdUsuario(idUsuario);
                 gastoDAO.crear(conn, g);
                 return ResultadoFinanzas.ok("Gasto registrado correctamente.");
@@ -215,6 +216,8 @@ public class FinanzasController {
         public final BigDecimal ingresosDigital;
         public final BigDecimal egresosComprasEfectivo;
         public final BigDecimal egresosComprasTransferencia;
+        public final BigDecimal egresosGastosEfectivo;
+        public final BigDecimal egresosGastosDigital;
         public final BigDecimal egresosGastos;
 
         public BigDecimal totalIngresos() { return ingresosEfectivo.add(ingresosDigital); }
@@ -225,12 +228,14 @@ public class FinanzasController {
         public BigDecimal saldoNeto()    { return totalIngresos().subtract(totalEgresos()); }
 
         FlujoCaja(BigDecimal ie, BigDecimal id,
-                  BigDecimal ece, BigDecimal ect, BigDecimal eg) {
+                  BigDecimal ece, BigDecimal ect, BigDecimal egEf, BigDecimal egDig) {
             ingresosEfectivo             = ie;
             ingresosDigital              = id;
             egresosComprasEfectivo       = ece;
             egresosComprasTransferencia  = ect;
-            egresosGastos                = eg;
+            egresosGastosEfectivo        = egEf;
+            egresosGastosDigital         = egDig;
+            egresosGastos                = egEf.add(egDig);
         }
     }
 
@@ -254,9 +259,15 @@ public class FinanzasController {
                     if ("EFECTIVO".equals(metodo)) ece = total;
                     else                           ect = ect.add(total);
                 }
-                // Egresos por gastos operativos (total, sin desglose de método)
-                BigDecimal eg = gastoDAO.totalPorPeriodo(conn, periodo);
-                return new FlujoCaja(ie, id, ece, ect, eg);
+                // Egresos por gastos operativos, desglosados por medio de pago
+                BigDecimal egEf = BigDecimal.ZERO, egDig = BigDecimal.ZERO;
+                for (Object[] fila : gastoDAO.sumasPorMedio(conn, periodo)) {
+                    String medio = (String) fila[0];
+                    BigDecimal total = (BigDecimal) fila[1];
+                    if (Gasto.MEDIO_EFECTIVO.equals(medio)) egEf = total;
+                    else                                    egDig = egDig.add(total);
+                }
+                return new FlujoCaja(ie, id, ece, ect, egEf, egDig);
             });
         } catch (Exception e) { return null; }
     }

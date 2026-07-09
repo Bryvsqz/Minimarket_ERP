@@ -57,6 +57,9 @@ public class ValorizacionPanel extends JPanel {
         lblPie.setForeground(GalaxTheme.TEXTO_TERCIARIO);
         add(lblPie, BorderLayout.SOUTH);
 
+        addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) cargar();
+        });
         cargar();
     }
 

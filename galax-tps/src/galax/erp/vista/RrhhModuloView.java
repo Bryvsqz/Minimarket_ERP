@@ -32,6 +32,8 @@ public class RrhhModuloView extends JPanel {
     private final JPanel contenido = new JPanel(new CardLayout());
     private JLabel breadcrumbResto;
     private PestanasModulo pestanas;
+    private String token;
+    private JComponent resumenActual;
 
     private EmpleadosPanel empleadosPanel;
     private AsistenciaPanel asistenciaPanel;
@@ -40,6 +42,7 @@ public class RrhhModuloView extends JPanel {
     private UsuariosPanel usuariosPanel;
 
     public RrhhModuloView(String token, Usuario usuario, Runnable irADashboard) {
+        this.token = token;
         setLayout(new BorderLayout());
         setBackground(GalaxTheme.FONDO_PRINCIPAL);
         setBorder(new EmptyBorder(14, 20, 16, 20));
@@ -49,14 +52,13 @@ public class RrhhModuloView extends JPanel {
         nombres.add("Asistencia"); claves.add("asistencia");
         nombres.add("Planilla");   claves.add("planilla");
         nombres.add("Evaluación"); claves.add("evaluacion");
-        boolean esAdmin = usuario.esAdministrador();
+        boolean esAdmin = usuario.tieneCapacidadAdmin();
         if (esAdmin) { nombres.add("Usuarios"); claves.add("usuarios"); }
 
         add(construirNorte(irADashboard), BorderLayout.NORTH);
 
         contenido.setOpaque(false);
-        contenido.add(envolver(() -> new ResumenRrhhPanel(token, () -> irAPestana(IDX_EVALUACION))),
-            claves.get(0));
+        reconstruirResumen();
         contenido.add(envolver(() -> empleadosPanel = new EmpleadosPanel(token)),  claves.get(1));
         contenido.add(envolver(() -> asistenciaPanel = new AsistenciaPanel(token)), claves.get(2));
         contenido.add(envolver(() -> planillaPanel = new PlanillaPanel(token)),    claves.get(3));
@@ -65,6 +67,14 @@ public class RrhhModuloView extends JPanel {
         add(contenido, BorderLayout.CENTER);
 
         mostrar(0);
+    }
+
+    /** Reconstruye el Resumen con datos frescos (en tiempo real, sin relogin). */
+    private void reconstruirResumen() {
+        if (resumenActual != null) contenido.remove(resumenActual);
+        resumenActual = envolver(() -> new ResumenRrhhPanel(token, () -> irAPestana(IDX_EVALUACION)));
+        contenido.add(resumenActual, claves.get(0));
+        contenido.revalidate();
     }
 
     private JComponent construirNorte(Runnable irADashboard) {
@@ -99,6 +109,7 @@ public class RrhhModuloView extends JPanel {
     }
 
     private void mostrar(int indice) {
+        if (indice == 0) reconstruirResumen();   // KPIs frescos cada vez que se entra al dashboard
         ((CardLayout) contenido.getLayout()).show(contenido, claves.get(indice));
         if (breadcrumbResto != null)
             breadcrumbResto.setText("  ›  Recursos Humanos  ›  " + nombres.get(indice));

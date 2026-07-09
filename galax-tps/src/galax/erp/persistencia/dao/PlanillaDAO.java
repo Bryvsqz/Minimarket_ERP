@@ -117,10 +117,12 @@ public class PlanillaDAO extends BaseDAO {
 
     // ── Detalle planilla ─────────────────────────────────────────────────────
 
-    /** Devuelve los detalles de una planilla enriquecidos con nombre del empleado. */
+    /** Devuelve los detalles de una planilla enriquecidos con nombre del empleado.
+     *  El elemento [7] es id_empleado (para poder ajustar descuentos/adicionales por fila). */
     public List<Object[]> obtenerDetallesConNombre(Connection conn, int idPlanilla) throws SQLException {
         String sql = "SELECT e.nombres, e.apellidos, e.cargo, " +
-                     "       dp.sueldo_base, dp.dias_asistidos, dp.descuentos, dp.adicionales, dp.neto " +
+                     "       dp.sueldo_base, dp.dias_asistidos, dp.descuentos, dp.adicionales, dp.neto, " +
+                     "       dp.id_empleado " +
                      "FROM detalle_planilla dp " +
                      "JOIN empleado e ON e.id_empleado = dp.id_empleado " +
                      "WHERE dp.id_planilla=? ORDER BY e.apellidos, e.nombres";
@@ -136,11 +138,37 @@ public class PlanillaDAO extends BaseDAO {
                         rs.getInt("dias_asistidos"),
                         rs.getBigDecimal("descuentos"),
                         rs.getBigDecimal("adicionales"),
-                        rs.getBigDecimal("neto")
+                        rs.getBigDecimal("neto"),
+                        rs.getInt("id_empleado")
                     });
                 }
                 return lista;
             }
+        }
+    }
+
+    /** Ajusta descuentos/adicionales/neto de un detalle (RF-RH-03 c2). */
+    public void actualizarDetalleAjuste(Connection conn, int idDetalle,
+            BigDecimal descuentos, BigDecimal adicionales, BigDecimal neto) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "UPDATE detalle_planilla SET descuentos=?, adicionales=?, neto=? WHERE id_detalle_planilla=?")) {
+            setDecimal(ps, 1, descuentos);
+            setDecimal(ps, 2, adicionales);
+            setDecimal(ps, 3, neto);
+            ps.setInt(4, idDetalle);
+            ps.executeUpdate();
+        }
+    }
+
+    /** Recalcula total_neto de la cabecera como la suma de los netos del detalle. */
+    public void recalcularTotal(Connection conn, int idPlanilla) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "UPDATE planilla SET total_neto = " +
+                "(SELECT COALESCE(SUM(neto),0) FROM detalle_planilla WHERE id_planilla=?) " +
+                "WHERE id_planilla=?")) {
+            ps.setInt(1, idPlanilla);
+            ps.setInt(2, idPlanilla);
+            ps.executeUpdate();
         }
     }
 

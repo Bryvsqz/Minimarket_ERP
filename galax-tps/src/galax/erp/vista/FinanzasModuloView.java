@@ -32,8 +32,11 @@ public class FinanzasModuloView extends JPanel {
     private final JPanel contenido = new JPanel(new CardLayout());
     private JLabel breadcrumbResto;
     private PestanasModulo pestanas;
+    private final String token;
+    private JComponent resumenActual;
 
     public FinanzasModuloView(String token, Usuario usuario, Runnable irADashboard) {
+        this.token = token;
         setLayout(new BorderLayout());
         setBackground(GalaxTheme.FONDO_PRINCIPAL);
         setBorder(new EmptyBorder(14, 20, 16, 20));
@@ -41,7 +44,7 @@ public class FinanzasModuloView extends JPanel {
         add(construirNorte(irADashboard), BorderLayout.NORTH);
 
         contenido.setOpaque(false);
-        contenido.add(envolver(() -> new ResumenFinanzasPanel(token)),   CLAVES[0]);
+        reconstruirResumen();
         contenido.add(envolver(() -> new EstadoResultadosPanel(token)),  CLAVES[1]);
         contenido.add(envolver(() -> new GastosPanel(token)),            CLAVES[2]);
         contenido.add(envolver(() -> new FlujoCajaPanel(token)),         CLAVES[3]);
@@ -51,6 +54,14 @@ public class FinanzasModuloView extends JPanel {
         add(contenido, BorderLayout.CENTER);
 
         mostrar(0);
+    }
+
+    /** Reconstruye el Resumen con datos frescos (en tiempo real, sin relogin). */
+    private void reconstruirResumen() {
+        if (resumenActual != null) contenido.remove(resumenActual);
+        resumenActual = envolver(() -> new ResumenFinanzasPanel(token));
+        contenido.add(resumenActual, CLAVES[0]);
+        contenido.revalidate();
     }
 
     private JComponent construirNorte(Runnable irADashboard) {
@@ -85,6 +96,7 @@ public class FinanzasModuloView extends JPanel {
     }
 
     private void mostrar(int indice) {
+        if (indice == 0) reconstruirResumen();   // KPIs frescos cada vez que se entra al dashboard
         ((CardLayout) contenido.getLayout()).show(contenido, CLAVES[indice]);
         if (breadcrumbResto != null)
             breadcrumbResto.setText("  ›  Finanzas / Contabilidad  ›  " + NOMBRES[indice]);

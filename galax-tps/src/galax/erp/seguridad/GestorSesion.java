@@ -97,6 +97,12 @@ public class GestorSesion {
         return sesionesActivas.get(token).getUsuario();
     }
 
+    /** true si el token es de un ADMINISTRADOR o de un GERENTE (superconjunto de capacidades). */
+    public static boolean tieneCapacidadAdmin(String token) {
+        Usuario u = getUsuario(token);
+        return u != null && u.tieneCapacidadAdmin();
+    }
+
     /** Sesión completa asociada al token (o null si no es válido). */
     public static SesionActiva getSesion(String token) {
         if (!esValido(token)) return null;

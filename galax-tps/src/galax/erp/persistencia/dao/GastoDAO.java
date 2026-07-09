@@ -11,17 +11,18 @@ import java.util.List;
 public class GastoDAO extends BaseDAO {
 
     private static final String COLS =
-        "id_gasto, categoria, monto, fecha, descripcion, id_usuario, fecha_registro";
+        "id_gasto, categoria, monto, fecha, descripcion, medio_pago, id_usuario, fecha_registro";
 
     public int crear(Connection conn, Gasto g) throws SQLException {
-        String sql = "INSERT INTO gasto (categoria, monto, fecha, descripcion, id_usuario) " +
-                     "VALUES (?,?,?,?,?) RETURNING id_gasto";
+        String sql = "INSERT INTO gasto (categoria, monto, fecha, descripcion, medio_pago, id_usuario) " +
+                     "VALUES (?,?,?,?,?,?) RETURNING id_gasto";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, g.getCategoria());
             setDecimal(ps, 2, g.getMonto());
             setDate(ps, 3, g.getFecha());
             ps.setString(4, g.getDescripcion());
-            ps.setInt(5, g.getIdUsuario());
+            ps.setString(5, g.getMedioPago());
+            ps.setInt(6, g.getIdUsuario());
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
                 int id = rs.getInt(1);
@@ -70,6 +71,22 @@ public class GastoDAO extends BaseDAO {
         }
     }
 
+    /** Suma de gastos por medio de pago (EFECTIVO/DIGITAL) para un período 'YYYY-MM'. */
+    public List<Object[]> sumasPorMedio(Connection conn, String periodo) throws SQLException {
+        String sql = "SELECT medio_pago, COALESCE(SUM(monto), 0) AS total " +
+                     "FROM gasto WHERE TO_CHAR(fecha, 'YYYY-MM') = ? " +
+                     "GROUP BY medio_pago";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, periodo);
+            try (ResultSet rs = ps.executeQuery()) {
+                List<Object[]> lista = new ArrayList<>();
+                while (rs.next())
+                    lista.add(new Object[]{rs.getString("medio_pago"), rs.getBigDecimal("total")});
+                return lista;
+            }
+        }
+    }
+
     /** Total de gastos del período (todas las categorías). */
     public java.math.BigDecimal totalPorPeriodo(Connection conn, String periodo) throws SQLException {
         String sql = "SELECT COALESCE(SUM(monto), 0) FROM gasto WHERE TO_CHAR(fecha, 'YYYY-MM') = ?";
@@ -98,6 +115,7 @@ public class GastoDAO extends BaseDAO {
         java.sql.Date f = rs.getDate("fecha");
         if (f != null) g.setFecha(f.toLocalDate());
         g.setDescripcion(rs.getString("descripcion"));
+        g.setMedioPago(rs.getString("medio_pago"));
         g.setIdUsuario(rs.getInt("id_usuario"));
         Timestamp ts = rs.getTimestamp("fecha_registro");
         if (ts != null) g.setFechaRegistro(ts.toLocalDateTime());

@@ -161,7 +161,7 @@ public class PromocionController {
     public static Resultado guardar(String token, Integer id, String nombre, String tipo,
                                     Integer idCategoria, Integer cantidadMin, Integer cantidadPaga,
                                     BigDecimal porcentaje, LocalDate inicio, LocalDate fin) {
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR))
+        if (!GestorSesion.tieneCapacidadAdmin(token))
             return new Resultado(Resultado.Estado.NO_AUTORIZADO, "Se requiere rol Administrador.", null);
         try {
             Promocion p = new Promocion();
@@ -216,7 +216,7 @@ public class PromocionController {
 
     /** Activa o desactiva manualmente (alterna entre INACTIVA y el estado por fechas). */
     public static Resultado alternarActiva(String token, int id) {
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR))
+        if (!GestorSesion.tieneCapacidadAdmin(token))
             return new Resultado(Resultado.Estado.NO_AUTORIZADO, "Se requiere rol Administrador.", null);
         try {
             return BaseDAO.enTransaccion(conn -> {

@@ -136,7 +136,7 @@ public class ClienteController {
 
     // ── Alta ─────────────────────────────────────────────────────────────────
     public static ResultadoCliente crear(String token, String dni, String nombresApellidos) {
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR)
+        if (!GestorSesion.tieneCapacidadAdmin(token)
                 && !GestorSesion.tieneRol(token, Usuario.ROL_CAJERO))
             return new ResultadoCliente(ResultadoCliente.Estado.NO_AUTORIZADO,
                 "No tiene permisos para crear clientes.", null);
@@ -168,7 +168,7 @@ public class ClienteController {
     // ── Actualización ─────────────────────────────────────────────────────
     public static ResultadoCliente actualizar(String token, int idCliente, String dni,
                                                String nombresApellidos, String segmento) {
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR))
+        if (!GestorSesion.tieneCapacidadAdmin(token))
             return new ResultadoCliente(ResultadoCliente.Estado.NO_AUTORIZADO, "Se requiere rol Administrador.", null);
         try {
             return BaseDAO.enTransaccion(conn -> {

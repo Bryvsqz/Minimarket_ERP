@@ -24,15 +24,18 @@ public class FidelizacionController {
     public static final String K_PUNTOS_POR_SOL = "puntos_por_sol";
     public static final String K_CANJE          = "puntos_por_sol_canje";
     public static final String K_CANJE_MINIMO   = "canje_minimo_puntos";
+    public static final String K_CANJE_SOLES    = "soles_por_canje";   // "N puntos = S/ M" (M editable)
 
     public static class Config {
         public final BigDecimal puntosPorSol;
         public final int puntosPorSolCanje;
         public final int canjeMinimo;
-        public Config(BigDecimal puntosPorSol, int puntosPorSolCanje, int canjeMinimo) {
+        public final BigDecimal solesPorCanje;   // soles de descuento que valen 'puntosPorSolCanje' puntos
+        public Config(BigDecimal puntosPorSol, int puntosPorSolCanje, int canjeMinimo, BigDecimal solesPorCanje) {
             this.puntosPorSol = puntosPorSol;
             this.puntosPorSolCanje = puntosPorSolCanje;
             this.canjeMinimo = canjeMinimo;
+            this.solesPorCanje = solesPorCanje;
         }
     }
 
@@ -49,25 +52,28 @@ public class FidelizacionController {
     private static final MovimientoPuntosDAO movPuntosDAO = new MovimientoPuntosDAO();
 
     public static Config obtener(String token) {
-        if (!GestorSesion.esValido(token)) return new Config(BigDecimal.ONE, 100, 100);
+        if (!GestorSesion.esValido(token)) return new Config(BigDecimal.ONE, 100, 100, BigDecimal.ONE);
         try {
             return BaseDAO.enTransaccion(conn -> new Config(
                 leerDecimal(paramDAO.buscarValor(conn, K_PUNTOS_POR_SOL), BigDecimal.ONE),
                 leerEntero(paramDAO.buscarValor(conn, K_CANJE), 100),
-                leerEntero(paramDAO.buscarValor(conn, K_CANJE_MINIMO), 100)));
+                leerEntero(paramDAO.buscarValor(conn, K_CANJE_MINIMO), 100),
+                leerDecimal(paramDAO.buscarValor(conn, K_CANJE_SOLES), BigDecimal.ONE)));
         } catch (Exception e) {
-            return new Config(BigDecimal.ONE, 100, 100);
+            return new Config(BigDecimal.ONE, 100, 100, BigDecimal.ONE);
         }
     }
 
     public static Resultado guardar(String token, BigDecimal puntosPorSol,
-                                    int puntosPorSolCanje, int canjeMinimo) {
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR))
+                                    int puntosPorSolCanje, int canjeMinimo, BigDecimal solesPorCanje) {
+        if (!GestorSesion.tieneCapacidadAdmin(token))
             return new Resultado(Resultado.Estado.NO_AUTORIZADO, "Se requiere rol Administrador.");
         if (puntosPorSol == null || puntosPorSol.signum() <= 0)
             return new Resultado(Resultado.Estado.DATO_INVALIDO, "Los puntos por sol deben ser > 0.");
         if (puntosPorSolCanje <= 0)
             return new Resultado(Resultado.Estado.DATO_INVALIDO, "La equivalencia de canje debe ser > 0.");
+        if (solesPorCanje == null || solesPorCanje.signum() <= 0)
+            return new Resultado(Resultado.Estado.DATO_INVALIDO, "El equivalente en soles del canje debe ser > 0.");
         if (canjeMinimo < 0)
             return new Resultado(Resultado.Estado.DATO_INVALIDO, "El canje mínimo no puede ser negativo.");
         try {
@@ -75,6 +81,7 @@ public class FidelizacionController {
                 paramDAO.guardar(conn, K_PUNTOS_POR_SOL, puntosPorSol.stripTrailingZeros().toPlainString());
                 paramDAO.guardar(conn, K_CANJE, String.valueOf(puntosPorSolCanje));
                 paramDAO.guardar(conn, K_CANJE_MINIMO, String.valueOf(canjeMinimo));
+                paramDAO.guardar(conn, K_CANJE_SOLES, solesPorCanje.stripTrailingZeros().toPlainString());
                 return new Resultado(Resultado.Estado.EXITO, "Configuración de fidelización guardada.");
             });
         } catch (Exception e) {
@@ -90,7 +97,7 @@ public class FidelizacionController {
      * acumulado puntos. Solo Administrador/Gerente.
      */
     public static Resultado sincronizarPuntosHistoricos(String token) {
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR)
+        if (!GestorSesion.tieneCapacidadAdmin(token)
                 && !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
             return new Resultado(Resultado.Estado.NO_AUTORIZADO, "Se requiere rol Administrador o Gerente.");
         try {

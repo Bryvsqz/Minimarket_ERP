@@ -90,7 +90,7 @@ public class ComprasController {
             String ruc, String razonSocial, String contacto, String telefono,
             String condicionPago) {
 
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR))
+        if (!GestorSesion.tieneCapacidadAdmin(token))
             return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
                 "Solo el administrador puede crear proveedores.");
         if (ruc == null || !ruc.trim().matches("^[0-9]{11}$"))
@@ -123,7 +123,7 @@ public class ComprasController {
             int idProveedor, String razonSocial, String contacto, String telefono,
             String condicionPago, String estado) {
 
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR))
+        if (!GestorSesion.tieneCapacidadAdmin(token))
             return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
                 "Solo el administrador puede editar proveedores.");
         ResultadoCompras invalido = validarDatosProveedor(razonSocial, contacto, telefono);
@@ -164,7 +164,7 @@ public class ComprasController {
 
     /** Cambia solo el estado (inactivar / reactivar desde el maestro; borrado lógico). */
     public static ResultadoCompras cambiarEstadoProveedor(String token, int idProveedor, String estado) {
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR))
+        if (!GestorSesion.tieneCapacidadAdmin(token))
             return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
                 "Solo el administrador puede inactivar o reactivar proveedores.");
         try {
@@ -208,10 +208,29 @@ public class ComprasController {
         } catch (Exception e) { return List.of(); }
     }
 
+    /** Proveedor preferido de un producto (el de menor precio de costo de referencia), o null
+     *  si el producto no tiene proveedor asignado. Usado por "Generar OC" desde Reposición (INV-04). */
+    public static Integer proveedorPreferido(String token, int idProducto) {
+        if (!GestorSesion.esValido(token)) return null;
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                Integer mejor = null;
+                BigDecimal min = null;
+                for (ProductoProveedor pp : ppDAO.listarPorProducto(conn, idProducto)) {
+                    if (min == null || pp.getPrecioCostoRef().compareTo(min) < 0) {
+                        min = pp.getPrecioCostoRef();
+                        mejor = pp.getIdProveedor();
+                    }
+                }
+                return mejor;
+            });
+        } catch (Exception e) { return null; }
+    }
+
     /** Vincula (o actualiza el costo de referencia de) un producto al proveedor. */
     public static ResultadoCompras vincularProductoProveedor(String token,
             int idProducto, int idProveedor, BigDecimal costoRef) {
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR))
+        if (!GestorSesion.tieneCapacidadAdmin(token))
             return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
                 "Solo el administrador puede editar proveedores.");
         if (costoRef == null || costoRef.signum() < 0)
@@ -235,7 +254,7 @@ public class ComprasController {
     /** Quita un producto de la lista que suministra el proveedor. */
     public static ResultadoCompras desvincularProductoProveedor(String token,
             int idProducto, int idProveedor) {
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR))
+        if (!GestorSesion.tieneCapacidadAdmin(token))
             return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
                 "Solo el administrador puede editar proveedores.");
         try {
@@ -303,7 +322,7 @@ public class ComprasController {
     public static ResultadoCompras guardarBorrador(String token, Integer idOrden,
             int idProveedor, List<LineaOC> lineas) {
 
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR) &&
+        if (!GestorSesion.tieneCapacidadAdmin(token) &&
             !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
             return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
                 "Solo administrador o gerente pueden crear órdenes.");
@@ -365,7 +384,7 @@ public class ComprasController {
      *   quién y cuándo en toda OC APROBADA: la auto-aprobación registra al creador.
      */
     public static ResultadoCompras enviarOrden(String token, int idOrden) {
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR) &&
+        if (!GestorSesion.tieneCapacidadAdmin(token) &&
             !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
             return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
                 "Solo administrador o gerente pueden enviar órdenes.");
@@ -462,7 +481,7 @@ public class ComprasController {
      * si no registra recepciones. El motivo (obligatorio) queda en 'observacion'.
      */
     public static ResultadoCompras anularOrden(String token, int idOrden, String motivo) {
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR) &&
+        if (!GestorSesion.tieneCapacidadAdmin(token) &&
             !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
             return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
                 "Solo administrador o gerente pueden anular órdenes.");
@@ -498,7 +517,7 @@ public class ComprasController {
 
     /** Elimina físicamente un BORRADOR (nunca llegó a ser documento hacia el proveedor). */
     public static ResultadoCompras eliminarBorrador(String token, int idOrden) {
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR) &&
+        if (!GestorSesion.tieneCapacidadAdmin(token) &&
             !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
             return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
                 "Solo administrador o gerente pueden eliminar borradores.");
@@ -525,7 +544,7 @@ public class ComprasController {
      * OC APROBADA: el PDF es el documento operativo que se entrega al proveedor.
      */
     public static ResultadoCompras marcarEnviada(String token, int idOrden) {
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR) &&
+        if (!GestorSesion.tieneCapacidadAdmin(token) &&
             !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
             return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
                 "Solo administrador o gerente pueden enviar órdenes al proveedor.");
@@ -569,7 +588,7 @@ public class ComprasController {
             String observacion, List<LineaRecepcion> lineas,
             LocalDate fechaVencimientoCxP, java.time.LocalDateTime fechaRecepcion) {
 
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR) &&
+        if (!GestorSesion.tieneCapacidadAdmin(token) &&
             !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
             return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
                 "Solo administrador o gerente pueden registrar recepciones.");
@@ -728,7 +747,7 @@ public class ComprasController {
     public static ResultadoCompras registrarPago(String token, int idCxp,
             BigDecimal monto, String metodo, LocalDate fecha) {
 
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR) &&
+        if (!GestorSesion.tieneCapacidadAdmin(token) &&
             !GestorSesion.tieneRol(token, Usuario.ROL_GERENTE))
             return ResultadoCompras.error(ResultadoCompras.Estado.NO_AUTORIZADO,
                 "Solo administrador o gerente pueden registrar pagos.");

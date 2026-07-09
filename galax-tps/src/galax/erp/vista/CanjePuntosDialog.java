@@ -26,8 +26,9 @@ public class CanjePuntosDialog extends JDialog {
 
     private final Cliente cliente;
     private final BigDecimal totalTicket;
-    private final int equiv;        // puntos que equivalen a S/ 1.00
-    private final int maxPuntos;    // min(saldo, floor(total * equiv))
+    private final int equiv;        // puntos que equivalen a 'solesCanje'
+    private final BigDecimal solesCanje;  // soles de descuento que valen 'equiv' puntos (N puntos = S/ M)
+    private final int maxPuntos;    // min(saldo, floor(total * equiv / solesCanje))
 
     private JTextField campoPuntos;
     private JLabel lblEquivale, lblTotalRes, lblSaldoRes, lblAviso;
@@ -42,7 +43,11 @@ public class CanjePuntosDialog extends JDialog {
         this.cliente = cliente;
         this.totalTicket = totalTicket;
         this.equiv = Math.max(1, cfg.puntosPorSolCanje);
-        int porTotal = totalTicket.multiply(BigDecimal.valueOf(equiv)).setScale(0, RoundingMode.DOWN).intValue();
+        this.solesCanje = (cfg.solesPorCanje == null || cfg.solesPorCanje.signum() <= 0)
+            ? BigDecimal.ONE : cfg.solesPorCanje;
+        // Máximo de puntos cuyo valor no supere el total: total = puntos/equiv * solesCanje.
+        int porTotal = totalTicket.multiply(BigDecimal.valueOf(equiv))
+            .divide(solesCanje, 0, RoundingMode.DOWN).intValue();
         this.maxPuntos = Math.min(cliente.getSaldoPuntos(), porTotal);
 
         setSize(440, 430);
@@ -216,9 +221,10 @@ public class CanjePuntosDialog extends JDialog {
         catch (NumberFormatException e) { return -1; }
     }
 
-    /** Valor en soles de n puntos = n / puntos_por_sol_canje (2 decimales, a favor del negocio). */
+    /** Valor en soles de n puntos = n / puntos_por_sol_canje · soles_por_canje (2 dec., a favor del negocio). */
     private BigDecimal valorDe(int n) {
-        return BigDecimal.valueOf(n).divide(BigDecimal.valueOf(equiv), 2, RoundingMode.DOWN);
+        return BigDecimal.valueOf(n).multiply(solesCanje)
+            .divide(BigDecimal.valueOf(equiv), 2, RoundingMode.DOWN);
     }
 
     private String prevTotal(BigDecimal desc) {

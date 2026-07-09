@@ -37,6 +37,7 @@ public class ProductoEditorDialog extends JDialog {
     private JTextField txtCosto;
     private JTextField txtStockMin;
     private JCheckBox chkPerecible;
+    private JCheckBox chkSinCodigo;   // solo en alta: productos a granel/caseros sin código de barras
 
     public ProductoEditorDialog(Window owner, String token, Producto original,
                                 List<Categoria> categorias, Runnable onSaved) {
@@ -73,6 +74,24 @@ public class ProductoEditorDialog extends JDialog {
             txtCodigo.setToolTipText("El código de barras no se modifica al editar.");
         }
         cuerpo.add(txtCodigo);
+        if (original == null) {
+            // Productos sueltos/caseros perecibles (ajos, dulces naturales) sin código de barras:
+            // se les genera un código interno único (INT-…) y se gestionan por lote/vencimiento.
+            chkSinCodigo = new JCheckBox("Sin código de barras (producto a granel / casero)");
+            chkSinCodigo.setFont(GalaxTheme.FUENTE_CAPTION);
+            chkSinCodigo.setOpaque(false);
+            chkSinCodigo.setAlignmentX(Component.LEFT_ALIGNMENT);
+            chkSinCodigo.addActionListener(e -> {
+                boolean sin = chkSinCodigo.isSelected();
+                txtCodigo.setText("");
+                txtCodigo.setEnabled(!sin);
+                txtCodigo.putClientProperty("JTextField.placeholderText",
+                    sin ? "Se generará un código interno automáticamente" : null);
+                if (sin && chkPerecible != null) chkPerecible.setSelected(true);
+            });
+            cuerpo.add(Box.createRigidArea(new Dimension(0, 5)));
+            cuerpo.add(chkSinCodigo);
+        }
         cuerpo.add(Box.createRigidArea(new Dimension(0, 10)));
 
         cuerpo.add(etiqueta("Nombre *"));
@@ -157,9 +176,15 @@ public class ProductoEditorDialog extends JDialog {
         // El costo promedio no se edita aquí: se conserva el vigente (o 0 en el alta).
         BigDecimal costo = original != null ? original.getCostoPromedio() : BigDecimal.ZERO;
 
+        // Código de barras: si el producto es a granel/casero, se genera uno interno único.
+        String codigo = txtCodigo.getText().trim();
+        if (original == null && chkSinCodigo != null && chkSinCodigo.isSelected()) {
+            codigo = "INT-" + System.currentTimeMillis();
+        }
+
         ResultadoInventario r;
         if (original == null) {
-            r = InventarioController.crearProducto(token, txtCodigo.getText().trim(), nombre,
+            r = InventarioController.crearProducto(token, codigo, nombre,
                 cat.id, precio, costo, stockMin, chkPerecible.isSelected());
         } else {
             r = InventarioController.actualizarProducto(token, original.getId(), nombre, cat.id,

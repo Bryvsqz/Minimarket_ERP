@@ -156,11 +156,10 @@ public class FlujoCajaPanel extends JPanel {
             "−" + Fmt.dec(fc.egresosComprasTransferencia),
             "−" + Fmt.dec(fc.totalEgresosCompras())
         });
-        // Los gastos no desglosan método en la BD: se muestran solo en el total.
         modeloFlujo.addRow(new Object[]{
             "Egresos por gastos operativos",
-            "—",
-            "—",
+            "−" + Fmt.dec(fc.egresosGastosEfectivo),
+            "−" + Fmt.dec(fc.egresosGastosDigital),
             "−" + Fmt.dec(fc.egresosGastos)
         });
     }

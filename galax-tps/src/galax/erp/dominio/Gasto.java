@@ -11,12 +11,15 @@ import java.time.LocalDateTime;
 public class Gasto {
 
     public static final String[] CATEGORIAS = {"ALQUILER", "SERVICIOS", "PERSONAL", "OTROS"};
+    public static final String MEDIO_EFECTIVO = "EFECTIVO";
+    public static final String MEDIO_DIGITAL  = "DIGITAL";
 
     private int id;
     private String categoria;
     private BigDecimal monto;
     private LocalDate fecha;
     private String descripcion;    // opcional
+    private String medioPago = MEDIO_EFECTIVO;   // medio de pago del egreso (flujo de caja)
     private int idUsuario;
     private LocalDateTime fechaRegistro;
 
@@ -27,6 +30,7 @@ public class Gasto {
     public BigDecimal getMonto() { return monto; }
     public LocalDate getFecha() { return fecha; }
     public String getDescripcion() { return descripcion; }
+    public String getMedioPago() { return medioPago; }
     public int getIdUsuario() { return idUsuario; }
     public LocalDateTime getFechaRegistro() { return fechaRegistro; }
 
@@ -55,6 +59,13 @@ public class Gasto {
         if (descripcion != null && descripcion.length() > 160)
             throw new IllegalArgumentException("La descripción no puede superar 160 caracteres.");
         this.descripcion = descripcion;
+    }
+    public void setMedioPago(String medioPago) {
+        if (medioPago == null) { this.medioPago = MEDIO_EFECTIVO; return; }
+        String m = medioPago.toUpperCase().trim();
+        if (!MEDIO_EFECTIVO.equals(m) && !MEDIO_DIGITAL.equals(m))
+            throw new IllegalArgumentException("Medio de pago inválido: " + medioPago);
+        this.medioPago = m;
     }
     public void setIdUsuario(int idUsuario) {
         if (idUsuario <= 0) throw new IllegalArgumentException("El usuario es obligatorio.");

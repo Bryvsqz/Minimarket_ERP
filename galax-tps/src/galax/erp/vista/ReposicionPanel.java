@@ -1,7 +1,9 @@
 package galax.erp.vista;
 
+import galax.erp.controlador.ComprasController;
 import galax.erp.controlador.InventarioConsultaController;
 import galax.erp.controlador.InventarioConsultaController.FilaReposicion;
+import galax.erp.dominio.Proveedor;
 import galax.erp.vista.componentes.Componentes;
 import galax.util.GalaxTheme;
 
@@ -11,7 +13,9 @@ import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * ReposicionPanel — pestaña "Reposición" del módulo Inventario (RF-INV-04, Could).
@@ -153,16 +157,63 @@ public class ReposicionPanel extends JPanel {
         btnGenerar.setEnabled(n > 0);
     }
 
+    /**
+     * INV-04 c3: toma las sugerencias marcadas como base de una orden de compra. Como una OC
+     * es de un solo proveedor, agrupa los productos por su proveedor preferido (el más barato)
+     * y abre una OC borrador precargada por cada proveedor. Los productos sin proveedor asignado
+     * se informan y se omiten.
+     */
     private void generarOC() {
-        int n = 0;
-        for (int r = 0; r < modelo.getRowCount(); r++)
-            if (Boolean.TRUE.equals(modelo.getValueAt(r, 0)) && filas.get(r).sugerido > 0) n++;
-        if (n == 0) {
+        // 1) Recoger la selección (idProducto → cantidad sugerida) y el nombre para los avisos.
+        Map<Integer, Integer> seleccion = new LinkedHashMap<>();
+        Map<Integer, String> nombrePorId = new LinkedHashMap<>();
+        for (int r = 0; r < modelo.getRowCount(); r++) {
+            FilaReposicion f = filas.get(r);
+            if (Boolean.TRUE.equals(modelo.getValueAt(r, 0)) && f.sugerido > 0) {
+                seleccion.put(f.idProducto, f.sugerido);
+                nombrePorId.put(f.idProducto, f.nombre);
+            }
+        }
+        if (seleccion.isEmpty()) {
             mostrarInfo("Marque al menos un producto con sugerencia para generar la orden.");
             return;
         }
-        // La orden se crea en el módulo Compras: aterriza directo en "Órdenes de compra".
-        if (irACompras != null) irACompras.run();
+
+        // 2) Agrupar por proveedor preferido; separar los que no tienen proveedor.
+        Map<Integer, Map<Integer, Integer>> porProveedor = new LinkedHashMap<>();
+        List<String> sinProveedor = new ArrayList<>();
+        for (Map.Entry<Integer, Integer> e : seleccion.entrySet()) {
+            Integer prov = ComprasController.proveedorPreferido(token, e.getKey());
+            if (prov == null) sinProveedor.add(nombrePorId.get(e.getKey()));
+            else porProveedor.computeIfAbsent(prov, k -> new LinkedHashMap<>()).put(e.getKey(), e.getValue());
+        }
+        if (porProveedor.isEmpty()) {
+            JOptionPane.showMessageDialog(this,
+                "Ninguno de los productos seleccionados tiene un proveedor asignado.\n"
+                + "Asígnalo en Compras › Proveedores antes de generar la orden.",
+                "Sin proveedor", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+
+        // 3) Abrir una OC precargada por proveedor (modal, secuencial).
+        List<Proveedor> proveedores = ComprasController.listarProveedores(token);
+        Window owner = SwingUtilities.getWindowAncestor(this);
+        int abiertas = 0, guardadas = 0;
+        for (Map.Entry<Integer, Map<Integer, Integer>> grupo : porProveedor.entrySet()) {
+            OrdenCompraEditorDialog dlg = new OrdenCompraEditorDialog(owner, token, proveedores);
+            dlg.precargar(grupo.getKey(), grupo.getValue());
+            dlg.setVisible(true);
+            abiertas++;
+            if (dlg.fueGuardado()) guardadas++;
+        }
+
+        StringBuilder msg = new StringBuilder();
+        msg.append(guardadas).append(" de ").append(abiertas).append(" orden(es) guardada(s)");
+        if (!sinProveedor.isEmpty())
+            msg.append("  ·  sin proveedor (omitidos): ").append(String.join(", ", sinProveedor));
+        mostrarInfo(msg.toString());
+        cargar();
+        if (irACompras != null) irACompras.run();   // aterriza en "Órdenes de compra"
     }
 
     /** Consumo semanal: entero si es alto, con un decimal si es de baja rotación (evita "0/sem"). */

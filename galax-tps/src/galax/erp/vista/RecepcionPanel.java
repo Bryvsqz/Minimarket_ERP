@@ -57,6 +57,9 @@ public class RecepcionPanel extends JPanel {
         add(construirPie(),   BorderLayout.SOUTH);
 
         proveedores = ComprasController.listarProveedores(token);
+        addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) cargar();
+        });
         cargar();
     }
 

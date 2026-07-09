@@ -47,6 +47,8 @@ public class Usuario {
     public boolean esCajero()        { return ROL_CAJERO.equals(rol); }
     public boolean esAdministrador() { return ROL_ADMINISTRADOR.equals(rol); }
     public boolean esGerente()       { return ROL_GERENTE.equals(rol); }
+    /** Capacidad de administración: el Gerente es superconjunto del Administrador. */
+    public boolean tieneCapacidadAdmin() { return esAdministrador() || esGerente(); }
     public boolean estaActivo()      { return ESTADO_ACTIVO.equals(estado); }
 
     // ========== SETTERS CON VALIDACIONES ==========

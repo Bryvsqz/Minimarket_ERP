@@ -11,6 +11,7 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -36,7 +37,7 @@ public class AsistenciaPanel extends JPanel {
 
     public AsistenciaPanel(String token) {
         this.token   = token;
-        this.esAdmin = GestorSesion.getUsuario(token).esAdministrador();
+        this.esAdmin = GestorSesion.getUsuario(token).tieneCapacidadAdmin();
 
         setLayout(new BorderLayout(0, 12));
         setBackground(GalaxTheme.FONDO_PRINCIPAL);
@@ -92,13 +93,13 @@ public class AsistenciaPanel extends JPanel {
     private JPanel kpisFila;
 
     private JComponent construirTabla() {
-        String[] cols = {"Empleado", "Fecha", "Estado", "Hora entrada", "Hora salida"};
+        String[] cols = {"Empleado", "Fecha", "Estado", "Hora entrada", "Hora salida", "Horas trab."};
         modelo = new DefaultTableModel(cols, 0) {
             @Override public boolean isCellEditable(int r, int c) { return false; }
         };
         JTable tabla = new JTable(modelo);
         Componentes.estilizarTabla(tabla);
-        int[] anchos = {220, 90, 100, 100, 100};
+        int[] anchos = {200, 90, 100, 100, 100, 90};
         for (int i = 0; i < anchos.length; i++)
             tabla.getColumnModel().getColumn(i).setPreferredWidth(anchos[i]);
         JScrollPane sp = new JScrollPane(tabla);
@@ -123,9 +124,16 @@ public class AsistenciaPanel extends JPanel {
             if ("PRESENTE".equals(estado)) presentes++;
             else if ("TARDANZA".equals(estado)) tardanzas++;
             else ausentes++;
+            LocalTime ent = toLocalTime(f[4]);
+            LocalTime sal = toLocalTime(f[5]);
+            String horas = "—";
+            if (ent != null && sal != null && sal.isAfter(ent)) {
+                long mins = Duration.between(ent, sal).toMinutes();
+                horas = (mins / 60) + "h " + String.format("%02dm", mins % 60);
+            }
             modelo.addRow(new Object[]{
                 f[1], f[2] != null ? ((LocalDate) f[2]).format(FMT_FECHA) : "—", estado,
-                f[4] != null ? f[4].toString() : "—", f[5] != null ? f[5].toString() : "—"
+                f[4] != null ? f[4].toString() : "—", f[5] != null ? f[5].toString() : "—", horas
             });
         }
         int pct = RrhhController.pctAsistenciaMes(token, periodo);
@@ -225,5 +233,12 @@ public class AsistenciaPanel extends JPanel {
         JTextField tf = new JTextField(texto);
         GalaxTheme.estilizarCampo(tf);
         return tf;
+    }
+
+    /** Convierte a LocalTime tanto java.time.LocalTime como java.sql.Time (según el driver). */
+    private static LocalTime toLocalTime(Object o) {
+        if (o instanceof LocalTime) return (LocalTime) o;
+        if (o instanceof java.sql.Time) return ((java.sql.Time) o).toLocalTime();
+        return null;
     }
 }

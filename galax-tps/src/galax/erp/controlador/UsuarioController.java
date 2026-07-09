@@ -53,7 +53,7 @@ public class UsuarioController {
 
     /** Lista todos los usuarios (solo accesible para administrador). */
     public static List<Usuario> listar(String token) {
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR)) {
+        if (!GestorSesion.tieneCapacidadAdmin(token)) {
             return new ArrayList<>();
         }
         try {
@@ -74,7 +74,7 @@ public class UsuarioController {
      */
     public static ResultadoUsuario crear(String token, String nombreUsuario,
                                          String passwordPlano, String rol) {
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR)) {
+        if (!GestorSesion.tieneCapacidadAdmin(token)) {
             return noAutorizado();
         }
         try {
@@ -118,7 +118,7 @@ public class UsuarioController {
      * último admin activo, ni la propia cuenta en sesión.
      */
     public static ResultadoUsuario cambiarEstado(String token, int idUsuario, String nuevoEstado) {
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR)) {
+        if (!GestorSesion.tieneCapacidadAdmin(token)) {
             return noAutorizado();
         }
         try {
@@ -154,7 +154,7 @@ public class UsuarioController {
 
     /** Restablece la contraseña de un usuario (acción administrativa). */
     public static ResultadoUsuario restablecerPassword(String token, int idUsuario, String nuevaPassword) {
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR)) {
+        if (!GestorSesion.tieneCapacidadAdmin(token)) {
             return noAutorizado();
         }
         try {
@@ -185,7 +185,7 @@ public class UsuarioController {
      */
     public static ResultadoUsuario editarNombre(String token, int idUsuario,
                                                 String nuevoNombre, String passwordUsuario) {
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR)) {
+        if (!GestorSesion.tieneCapacidadAdmin(token)) {
             return noAutorizado();
         }
         try {
@@ -226,7 +226,7 @@ public class UsuarioController {
      */
     public static ResultadoUsuario editarRol(String token, int idUsuario,
                                              String nuevoRol, String passwordUsuario) {
-        if (!GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR)) {
+        if (!GestorSesion.tieneCapacidadAdmin(token)) {
             return noAutorizado();
         }
         try {

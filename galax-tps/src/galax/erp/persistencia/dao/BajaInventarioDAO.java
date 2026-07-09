@@ -46,9 +46,11 @@ public class BajaInventarioDAO extends BaseDAO {
     public List<BajaInventario> listar(Connection conn) throws SQLException {
         List<BajaInventario> lista = new ArrayList<>();
         String sql =
-            "SELECT id_baja, id_producto, id_lote, nombre_producto, cantidad, motivo, " +
-            "       costo_unitario, id_responsable, nombre_responsable, fecha_hora " +
-            "FROM baja_inventario ORDER BY fecha_hora DESC";
+            "SELECT b.id_baja, b.id_producto, b.id_lote, b.nombre_producto, b.cantidad, b.motivo, " +
+            "       b.costo_unitario, b.id_responsable, b.nombre_responsable, b.fecha_hora, " +
+            "       l.numero_lote " +
+            "FROM baja_inventario b LEFT JOIN lote l ON l.id_lote = b.id_lote " +
+            "ORDER BY b.fecha_hora DESC";
         try (Statement st = conn.createStatement();
              ResultSet rs = st.executeQuery(sql)) {
             while (rs.next()) lista.add(mapear(rs));
@@ -59,9 +61,11 @@ public class BajaInventarioDAO extends BaseDAO {
     public List<BajaInventario> listarPorProducto(Connection conn, int idProducto) throws SQLException {
         List<BajaInventario> lista = new ArrayList<>();
         String sql =
-            "SELECT id_baja, id_producto, id_lote, nombre_producto, cantidad, motivo, " +
-            "       costo_unitario, id_responsable, nombre_responsable, fecha_hora " +
-            "FROM baja_inventario WHERE id_producto = ? ORDER BY fecha_hora DESC";
+            "SELECT b.id_baja, b.id_producto, b.id_lote, b.nombre_producto, b.cantidad, b.motivo, " +
+            "       b.costo_unitario, b.id_responsable, b.nombre_responsable, b.fecha_hora, " +
+            "       l.numero_lote " +
+            "FROM baja_inventario b LEFT JOIN lote l ON l.id_lote = b.id_lote " +
+            "WHERE b.id_producto = ? ORDER BY b.fecha_hora DESC";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, idProducto);
             try (ResultSet rs = ps.executeQuery()) {
@@ -79,6 +83,7 @@ public class BajaInventarioDAO extends BaseDAO {
         b.setIdProducto(rs.getInt("id_producto"));
         int idLote = rs.getInt("id_lote");
         b.setIdLote(rs.wasNull() ? null : idLote);
+        b.setNumeroLote(rs.getString("numero_lote"));
         b.setNombreProducto(rs.getString("nombre_producto"));
         b.setCantidad(rs.getInt("cantidad"));
         b.setMotivo(rs.getString("motivo"));

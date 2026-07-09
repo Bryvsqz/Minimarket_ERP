@@ -39,6 +39,10 @@ public class PlanillaPanel extends JPanel {
     private DefaultTableModel modelo;
     private JButton btnGenerar, btnMarcarPagada, btnExportar;
     private Planilla planillaActual;
+    // Alineados 1:1 con las filas de la tabla (para ajustar descuentos/adicionales por empleado).
+    private final List<Integer> idsEmpleado = new ArrayList<>();
+    private final List<java.math.BigDecimal> descFila = new ArrayList<>();
+    private final List<java.math.BigDecimal> adicFila = new ArrayList<>();
 
     // Banner KPI (colores mutables que lee el paintComponent)
     private Color bannerBg = NEUTRO_BG, bannerBorde = NEUTRO_BORDE;
@@ -48,7 +52,7 @@ public class PlanillaPanel extends JPanel {
 
     public PlanillaPanel(String token) {
         this.token   = token;
-        this.esAdmin = GestorSesion.getUsuario(token).esAdministrador();
+        this.esAdmin = GestorSesion.getUsuario(token).tieneCapacidadAdmin();
 
         setLayout(new BorderLayout(0, 10));
         setBackground(GalaxTheme.FONDO_PRINCIPAL);
@@ -144,6 +148,14 @@ public class PlanillaPanel extends JPanel {
         JTable tabla = new JTable(modelo);
         Componentes.estilizarTabla(tabla);
         tabla.getColumnModel().getColumn(0).setPreferredWidth(200);
+        if (esAdmin) {
+            tabla.setToolTipText("Doble clic en un empleado para ajustar sus descuentos/adicionales (planilla Calculada).");
+            tabla.addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override public void mouseClicked(java.awt.event.MouseEvent e) {
+                    if (e.getClickCount() == 2) editarAjuste(tabla.rowAtPoint(e.getPoint()));
+                }
+            });
+        }
         JScrollPane sp = new JScrollPane(tabla);
         sp.setBorder(null);
 
@@ -181,6 +193,7 @@ public class PlanillaPanel extends JPanel {
 
         planillaActual = RrhhController.obtenerPlanillaPorPeriodo(token, periodo);
         modelo.setRowCount(0);
+        idsEmpleado.clear(); descFila.clear(); adicFila.clear();
         pillWrap.removeAll();
         if (planillaActual != null) {
             List<Object[]> detalle = RrhhController.obtenerDetallePlanilla(token, planillaActual.getId());
@@ -190,6 +203,9 @@ public class PlanillaPanel extends JPanel {
                     Fmt.soles((java.math.BigDecimal) d[4]), Fmt.soles((java.math.BigDecimal) d[5]),
                     Fmt.soles((java.math.BigDecimal) d[6])
                 });
+                idsEmpleado.add((Integer) d[7]);
+                descFila.add((java.math.BigDecimal) d[4]);
+                adicFila.add((java.math.BigDecimal) d[5]);
             }
             bannerBg = BANNER_BG;
             bannerBorde = BANNER_BORDE;
@@ -233,6 +249,38 @@ public class PlanillaPanel extends JPanel {
         ResultadoRRHH res = RrhhController.generarPlanilla(token, periodo);
         if (res.fueExitoso()) cargar();
         else JOptionPane.showMessageDialog(this, res.getMensaje(), "Error", JOptionPane.ERROR_MESSAGE);
+    }
+
+    /** Ajusta descuentos/adicionales del empleado de la fila (solo planilla Calculada). */
+    private void editarAjuste(int fila) {
+        if (!esAdmin || planillaActual == null || fila < 0 || fila >= idsEmpleado.size()) return;
+        if (!Planilla.CALCULADA.equals(planillaActual.getEstado())) {
+            JOptionPane.showMessageDialog(this,
+                "Solo se pueden ajustar planillas en estado Calculada (no pagadas).",
+                "Ajuste no permitido", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        String empleado = String.valueOf(modelo.getValueAt(fila, 0));
+        JTextField txtDesc = new JTextField(descFila.get(fila).toPlainString());
+        JTextField txtAdic = new JTextField(adicFila.get(fila).toPlainString());
+        JPanel form = new JPanel(new GridLayout(0, 1, 0, 4));
+        form.add(new JLabel("Empleado: " + empleado));
+        form.add(new JLabel("Descuentos (S/):"));  form.add(txtDesc);
+        form.add(new JLabel("Adicionales (S/):")); form.add(txtAdic);
+        int op = JOptionPane.showConfirmDialog(this, form, "Ajustar planilla",
+            JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (op != JOptionPane.OK_OPTION) return;
+        try {
+            java.math.BigDecimal desc = new java.math.BigDecimal(txtDesc.getText().trim());
+            java.math.BigDecimal adic = new java.math.BigDecimal(txtAdic.getText().trim());
+            ResultadoRRHH r = RrhhController.ajustarDetallePlanilla(
+                token, planillaActual.getId(), idsEmpleado.get(fila), desc, adic);
+            if (r.fueExitoso()) cargar();
+            else JOptionPane.showMessageDialog(this, r.getMensaje(), "Error", JOptionPane.ERROR_MESSAGE);
+        } catch (NumberFormatException ex) {
+            JOptionPane.showMessageDialog(this, "Ingrese montos numéricos válidos (ej. 50.00).",
+                "Error", JOptionPane.WARNING_MESSAGE);
+        }
     }
 
     private void marcarPagada() {

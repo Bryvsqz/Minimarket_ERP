@@ -198,7 +198,7 @@ public class GastosPanel extends JPanel {
     private void abrirDialogoGasto() {
         Window owner = SwingUtilities.getWindowAncestor(this);
         JDialog dlg = new JDialog(owner, "Registrar gasto", Dialog.ModalityType.APPLICATION_MODAL);
-        dlg.setSize(460, 360);
+        dlg.setSize(460, 430);
         dlg.setLocationRelativeTo(owner);
         dlg.getContentPane().setBackground(GalaxTheme.FONDO_PANEL);
         dlg.setLayout(new BorderLayout());
@@ -251,17 +251,23 @@ public class GastosPanel extends JPanel {
         txtFecha.setText(LocalDate.now().format(FMT_FECHA));
         form.add(txtFecha, gbc);
 
-        gbc.gridy = 4; gbc.gridx = 0;
+        gbc.gridy = 4; gbc.gridx = 0; gbc.gridwidth = 1;
         form.add(hintMonto, gbc);
 
         gbc.gridy = 5; gbc.gridx = 0; gbc.gridwidth = 2;
-        form.add(etiqueta("Descripción (opcional)"), gbc);
+        form.add(etiqueta("Medio de pago *"), gbc);
         gbc.gridy = 6;
+        ToggleSegmentado toggleMedio = new ToggleSegmentado("Efectivo", "Digital");
+        form.add(toggleMedio, gbc);
+
+        gbc.gridy = 7; gbc.gridx = 0; gbc.gridwidth = 2;
+        form.add(etiqueta("Descripción (opcional)"), gbc);
+        gbc.gridy = 8;
         JTextField txtDesc = crearCampo();
         txtDesc.putClientProperty("JTextField.placeholderText", "Recibo de luz · junio");
         form.add(txtDesc, gbc);
 
-        gbc.gridy = 7;
+        gbc.gridy = 9;
         JPanel aviso = new JPanel(new BorderLayout(8, 0));
         aviso.setBackground(new Color(232, 241, 248));
         aviso.setBorder(BorderFactory.createCompoundBorder(
@@ -291,9 +297,10 @@ public class GastosPanel extends JPanel {
                 if (monto.signum() <= 0) { mostrarError(dlg, "El monto debe ser mayor que cero."); return; }
                 LocalDate fecha  = LocalDate.parse(txtFecha.getText().trim(), FMT_FECHA);
                 String desc = txtDesc.getText().trim();
+                String medio = indiceDeToggle(toggleMedio) == 1 ? Gasto.MEDIO_DIGITAL : Gasto.MEDIO_EFECTIVO;
 
                 ResultadoFinanzas res = FinanzasController.registrarGasto(
-                    token, cat, monto, fecha, desc.isEmpty() ? null : desc);
+                    token, cat, monto, fecha, desc.isEmpty() ? null : desc, medio);
 
                 if (res.fueExitoso()) {
                     dlg.dispose();

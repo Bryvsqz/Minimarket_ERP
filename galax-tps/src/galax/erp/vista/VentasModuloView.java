@@ -28,8 +28,11 @@ public class VentasModuloView extends JPanel {
     private final JPanel contenido = new JPanel(new CardLayout());
     private JLabel breadcrumbResto;
     private PestanasModulo pestanas;
+    private final String token;
+    private JComponent resumenActual;
 
     public VentasModuloView(String token, Usuario usuario, Runnable irADashboard) {
+        this.token = token;
         setLayout(new BorderLayout());
         setBackground(GalaxTheme.FONDO_PRINCIPAL);
         setBorder(new EmptyBorder(14, 20, 16, 20));
@@ -37,7 +40,7 @@ public class VentasModuloView extends JPanel {
         add(construirNorte(irADashboard), BorderLayout.NORTH);
 
         contenido.setOpaque(false);
-        contenido.add(envolver(() -> new ResumenVentasPanel(token)),   CLAVES[0]);
+        reconstruirResumen();
         contenido.add(envolver(() -> new VentasListaPanel(token)),     CLAVES[1]);
         contenido.add(envolver(() -> new ClientesTabPanel(token)),     CLAVES[2]);
         contenido.add(envolver(() -> new PromocionesPanel(token)),     CLAVES[3]);
@@ -46,6 +49,14 @@ public class VentasModuloView extends JPanel {
         add(contenido, BorderLayout.CENTER);
 
         mostrar(0);
+    }
+
+    /** Reconstruye el Resumen con datos frescos (en tiempo real, sin relogin). */
+    private void reconstruirResumen() {
+        if (resumenActual != null) contenido.remove(resumenActual);
+        resumenActual = envolver(() -> new ResumenVentasPanel(token));
+        contenido.add(resumenActual, CLAVES[0]);
+        contenido.revalidate();
     }
 
     private JComponent construirNorte(Runnable irADashboard) {
@@ -81,6 +92,7 @@ public class VentasModuloView extends JPanel {
     }
 
     private void mostrar(int indice) {
+        if (indice == 0) reconstruirResumen();   // KPIs frescos cada vez que se entra al dashboard
         ((CardLayout) contenido.getLayout()).show(contenido, CLAVES[indice]);
         if (breadcrumbResto != null)
             breadcrumbResto.setText("  ›  Ventas / CRM  ›  " + NOMBRES[indice]);
