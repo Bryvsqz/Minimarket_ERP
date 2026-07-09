@@ -61,7 +61,7 @@ DROP TABLE IF EXISTS parametro             CASCADE;
 -- Configuración clave/valor (umbral de aprobación de OC, tasa de puntos, etc.)
 CREATE TABLE parametro (
     clave        VARCHAR(40)  PRIMARY KEY,
-    valor        VARCHAR(120) NOT NULL,
+    valor        VARCHAR(300) NOT NULL,  -- 300: holgura para tokens largos (JWT de APIs Perú, URL+token de Nubefact)
     descripcion  VARCHAR(160)
 );
 

@@ -26,8 +26,8 @@ public class Parametro {
     public void setValor(String valor) {
         if (valor == null || valor.isBlank())
             throw new IllegalArgumentException("El valor no puede estar vacío.");
-        if (valor.length() > 120)
-            throw new IllegalArgumentException("El valor no puede superar 120 caracteres.");
+        if (valor.length() > 300)
+            throw new IllegalArgumentException("El valor no puede superar 300 caracteres.");
         this.valor = valor;
     }
     public void setDescripcion(String descripcion) {

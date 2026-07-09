@@ -7,6 +7,11 @@ bin/
 # ===== Temporales =====
 *.tmp
 
+# ===== Secretos locales =====
+# Tokens/credenciales reales de las APIs (APIs Perú, Nubefact). NO se versionan;
+# el esquema los siembra vacíos. Cada máquina re-aplica los suyos con este archivo.
+sql/config_local.sql
+
 # ===== Claude Code =====
 # settings.local.json es específico de cada máquina (permisos locales).
 .claude/settings.local.json
