@@ -110,7 +110,7 @@ public class RrhhController {
                                                Integer idUsuario) {
         if (!GestorSesion.esValido(token))
             return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO, "Sesión inválida.");
-        if (!GestorSesion.getUsuario(token).esAdministrador())
+        if (!GestorSesion.tieneCapacidadAdmin(token))
             return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO,
                 "Solo el Administrador puede gestionar empleados.");
         try {
@@ -141,7 +141,7 @@ public class RrhhController {
     public static ResultadoRRHH actualizarEmpleado(String token, Empleado empleado) {
         if (!GestorSesion.esValido(token))
             return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO, "Sesión inválida.");
-        if (!GestorSesion.getUsuario(token).esAdministrador())
+        if (!GestorSesion.tieneCapacidadAdmin(token))
             return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO,
                 "Solo el Administrador puede modificar empleados.");
         try {
@@ -161,7 +161,7 @@ public class RrhhController {
     public static ResultadoRRHH cambiarEstadoEmpleado(String token, int idEmpleado, String estado) {
         if (!GestorSesion.esValido(token))
             return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO, "Sesión inválida.");
-        if (!GestorSesion.getUsuario(token).esAdministrador())
+        if (!GestorSesion.tieneCapacidadAdmin(token))
             return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO,
                 "Solo el Administrador puede cambiar el estado de empleados.");
         if (!"ACTIVO".equals(estado) && !"INACTIVO".equals(estado))
@@ -181,6 +181,30 @@ public class RrhhController {
     }
 
     /** Cuenta de acceso vinculada al empleado (sección solo lectura del diálogo). */
+    /**
+     * Usuarios que se pueden vincular a un empleado (RF-RH-01 c2): cuentas activas no
+     * tomadas por OTRO empleado (relación 1:0..1). Incluye la cuenta ya vinculada al
+     * empleado en edición (idUsuarioActual) para poder preseleccionarla.
+     */
+    public static List<Usuario> listarUsuariosVinculables(String token, Integer idUsuarioActual) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                List<Integer> tomados = new ArrayList<>();
+                for (Empleado e : empleadoDAO.listarTodos(conn))
+                    if (e.getIdUsuario() != null) tomados.add(e.getIdUsuario());
+                List<Usuario> vinculables = new ArrayList<>();
+                for (Usuario u : usuarioDAO.listar(conn)) {
+                    if (!u.estaActivo()) continue;
+                    boolean tomadoPorOtro = tomados.contains(u.getId())
+                        && !(idUsuarioActual != null && u.getId() == idUsuarioActual);
+                    if (!tomadoPorOtro) vinculables.add(u);
+                }
+                return vinculables;
+            });
+        } catch (Exception e) { return List.of(); }
+    }
+
     public static Usuario obtenerUsuarioDeEmpleado(String token, int idUsuario) {
         if (!GestorSesion.esValido(token)) return null;
         try {
@@ -243,7 +267,7 @@ public class RrhhController {
                                                      java.time.LocalTime horaSalida) {
         if (!GestorSesion.esValido(token))
             return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO, "Sesión inválida.");
-        if (!GestorSesion.getUsuario(token).esAdministrador())
+        if (!GestorSesion.tieneCapacidadAdmin(token))
             return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO,
                 "Solo el Administrador puede registrar asistencia.");
         if (fecha == null || fecha.isAfter(LocalDate.now()))
@@ -283,7 +307,7 @@ public class RrhhController {
     public static ResultadoRRHH generarPlanilla(String token, String periodo) {
         if (!GestorSesion.esValido(token))
             return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO, "Sesión inválida.");
-        if (!GestorSesion.getUsuario(token).esAdministrador())
+        if (!GestorSesion.tieneCapacidadAdmin(token))
             return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO,
                 "Solo el Administrador puede generar la planilla.");
         try {
@@ -345,7 +369,7 @@ public class RrhhController {
     public static ResultadoRRHH marcarPlanillaPagada(String token, int idPlanilla) {
         if (!GestorSesion.esValido(token))
             return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO, "Sesión inválida.");
-        if (!GestorSesion.getUsuario(token).esAdministrador())
+        if (!GestorSesion.tieneCapacidadAdmin(token))
             return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO,
                 "Solo el Administrador puede marcar la planilla como pagada.");
         try {
@@ -395,6 +419,62 @@ public class RrhhController {
             return BaseDAO.enTransaccion(conn ->
                 planillaDAO.obtenerDetallesConNombre(conn, idPlanilla));
         } catch (Exception e) { return List.of(); }
+    }
+
+    /**
+     * Ajusta descuentos/adicionales de un empleado en una planilla CALCULADA (RF-RH-03 c2)
+     * y recalcula su neto ( = base·días/26 − descuentos + adicionales ) y el total de la planilla.
+     * No se puede ajustar una planilla ya PAGADA.
+     */
+    public static ResultadoRRHH ajustarDetallePlanilla(String token, int idPlanilla, int idEmpleado,
+            BigDecimal descuentos, BigDecimal adicionales) {
+        if (!GestorSesion.esValido(token))
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO, "Sesión inválida.");
+        if (!GestorSesion.tieneCapacidadAdmin(token))
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO,
+                "Solo el Administrador puede ajustar la planilla.");
+        if (descuentos == null || descuentos.signum() < 0 || adicionales == null || adicionales.signum() < 0)
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.DATO_INVALIDO,
+                "Descuentos y adicionales no pueden ser negativos.");
+        try {
+            return BaseDAO.enTransaccion(conn -> {
+                Planilla p = planillaDAO.buscarPorId(conn, idPlanilla);
+                if (p == null)
+                    return ResultadoRRHH.error(ResultadoRRHH.Estado.DATO_INVALIDO, "Planilla no encontrada.");
+                if (Planilla.PAGADA.equals(p.getEstado()))
+                    return ResultadoRRHH.error(ResultadoRRHH.Estado.CONFLICTO,
+                        "No se puede ajustar una planilla ya PAGADA.");
+
+                DetallePlanilla objetivo = null;
+                for (DetallePlanilla d : planillaDAO.obtenerDetalles(conn, idPlanilla))
+                    if (d.getIdEmpleado() == idEmpleado) { objetivo = d; break; }
+                if (objetivo == null)
+                    return ResultadoRRHH.error(ResultadoRRHH.Estado.DATO_INVALIDO,
+                        "El empleado no está en esta planilla.");
+
+                int diasHabiles = 26;   // mismo divisor que en generarPlanilla
+                BigDecimal base = objetivo.getSueldoBase()
+                    .multiply(BigDecimal.valueOf(objetivo.getDiasAsistidos()))
+                    .divide(BigDecimal.valueOf(diasHabiles), 2, RoundingMode.HALF_UP);
+                BigDecimal neto = base.subtract(descuentos).add(adicionales);
+                // El descuento no puede dejar el neto en negativo: en planilla real el
+                // exceso no se "absorbe" en silencio (topándolo a 0), se rechaza y el
+                // saldo se difiere al período siguiente si corresponde.
+                if (neto.signum() < 0)
+                    return ResultadoRRHH.error(ResultadoRRHH.Estado.DATO_INVALIDO,
+                        "El descuento supera lo que el empleado percibe este período: "
+                        + "base S/ " + base + " + adicionales S/ " + adicionales
+                        + " admiten como máximo S/ " + base.add(adicionales) + " de descuento. "
+                        + "Registre el exceso en la planilla del período siguiente.");
+
+                planillaDAO.actualizarDetalleAjuste(conn, objetivo.getId(), descuentos, adicionales, neto);
+                planillaDAO.recalcularTotal(conn, idPlanilla);
+                return ResultadoRRHH.ok("Ajuste aplicado al empleado en la planilla " + p.getPeriodo() + ".");
+            });
+        } catch (Exception ex) {
+            return ResultadoRRHH.error(ResultadoRRHH.Estado.ERROR_SISTEMA,
+                "Error al ajustar la planilla: " + ex.getMessage());
+        }
     }
 
     public static BigDecimal costoUltimaPlanilla(String token) {
@@ -496,7 +576,7 @@ public class RrhhController {
                                                       String comentarios) {
         if (!GestorSesion.esValido(token))
             return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO, "Sesión inválida.");
-        if (!GestorSesion.getUsuario(token).esAdministrador())
+        if (!GestorSesion.tieneCapacidadAdmin(token))
             return ResultadoRRHH.error(ResultadoRRHH.Estado.NO_AUTORIZADO,
                 "Solo el Administrador puede registrar evaluaciones.");
         if (puntajesCriterios.length != CRITERIOS.length)

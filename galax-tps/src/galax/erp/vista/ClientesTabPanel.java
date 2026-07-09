@@ -171,39 +171,12 @@ public class ClientesTabPanel extends JPanel {
     }
 
     // ── Renderer del badge de segmento ───────────────────────────────────────
-    private static class SegmentoRenderer extends JLabel implements javax.swing.table.TableCellRenderer {
-        SegmentoRenderer() {
-            setOpaque(false);
-            setHorizontalAlignment(LEFT);
-            setBorder(new EmptyBorder(0, 4, 0, 4));
-        }
-        private Color bg = GalaxTheme.FONDO_PANEL;
-        private Color fondoCelda = GalaxTheme.FONDO_PANEL;
+    private static class SegmentoRenderer implements javax.swing.table.TableCellRenderer {
         @Override public Component getTableCellRendererComponent(JTable t, Object val, boolean sel,
                                                                  boolean foco, int row, int col) {
             String seg = String.valueOf(val);
             Color[] cols = ClienteFichaDialog.coloresSegmento(seg);
-            setText(ClienteFichaDialog.capital(seg));
-            setFont(new Font("Segoe UI", Font.PLAIN, 11));
-            setForeground(cols[0]);
-            this.bg = cols[1];
-            // El fondo de la celda acompaña a la selección de la fila (igual que el resto).
-            this.fondoCelda = sel ? t.getSelectionBackground() : t.getBackground();
-            return this;
-        }
-        @Override protected void paintComponent(Graphics g) {
-            Graphics2D g2 = (Graphics2D) g.create();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(fondoCelda);
-            g2.fillRect(0, 0, getWidth(), getHeight());
-            FontMetrics fm = g2.getFontMetrics(getFont());
-            int tw = fm.stringWidth(getText()) + 20;
-            int th = fm.getHeight() + 2;
-            int y = (getHeight() - th) / 2;
-            g2.setColor(bg);
-            g2.fillRoundRect(4, y, Math.min(tw, getWidth() - 8), th, th, th);
-            g2.dispose();
-            super.paintComponent(g);
+            return Componentes.celdaPill(t, sel, ClienteFichaDialog.capital(seg), cols[0], cols[1]);
         }
     }
 

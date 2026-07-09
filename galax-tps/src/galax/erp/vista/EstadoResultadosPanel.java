@@ -6,6 +6,7 @@ import galax.erp.util.ExportadorErp;
 import galax.erp.util.ExportadorErp.Doc;
 import galax.erp.vista.componentes.Componentes;
 import galax.util.GalaxTheme;
+import galax.util.Iconos;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -334,7 +335,8 @@ public class EstadoResultadosPanel extends JPanel {
 
     // ── Renderers ────────────────────────────────────────────────────────────
 
-    /** Columna Categoría: chevron ▸/▾ en las filas de categoría; hijos indentados en gris. */
+    /** Columna Categoría: chevron de expandir/colapsar (Feather, no glifo de texto)
+     *  + ícono de la categoría; hijos indentados en gris. */
     private class CategoriaRenderer extends DefaultTableCellRenderer {
         @Override public Component getTableCellRendererComponent(JTable t, Object v,
                 boolean sel, boolean foc, int fila, int col) {
@@ -342,17 +344,36 @@ public class EstadoResultadosPanel extends JPanel {
             if (fila >= filas.size()) return c;
             FilaMargen f = filas.get(fila);
             if (f.tipo == Tipo.CATEGORIA) {
-                setText((f.expandida ? "▾ " : "▸ ") + v);
+                setText(String.valueOf(v));
+                setIcon(new IconoDoble(
+                    Iconos.icono(f.expandida ? "chevron-down" : "chevron", 12, GalaxTheme.TEXTO_TERCIARIO),
+                    Iconos.iconoCategoria(f.categoria, 14, GalaxTheme.TEXTO_SECUNDARIO), 5));
+                setIconTextGap(6);
                 setFont(GalaxTheme.FUENTE_BODY);
                 setForeground(GalaxTheme.TEXTO_PRINCIPAL);
                 setCursor(new Cursor(Cursor.HAND_CURSOR));
             } else {
                 setText("      " + v);
+                setIcon(null);
                 setFont(GalaxTheme.FUENTE_CAPTION);
                 setForeground(GalaxTheme.TEXTO_SECUNDARIO);
                 setCursor(Cursor.getDefaultCursor());
             }
             return c;
+        }
+    }
+
+    /** Dos íconos en línea (chevron + categoría) para el único slot de ícono del JLabel. */
+    private static final class IconoDoble implements Icon {
+        private final Icon a, b;
+        private final int gap;
+        IconoDoble(Icon a, Icon b, int gap) { this.a = a; this.b = b; this.gap = gap; }
+        @Override public int getIconWidth()  { return a.getIconWidth() + gap + b.getIconWidth(); }
+        @Override public int getIconHeight() { return Math.max(a.getIconHeight(), b.getIconHeight()); }
+        @Override public void paintIcon(Component c, Graphics g, int x, int y) {
+            int alto = getIconHeight();
+            a.paintIcon(c, g, x, y + (alto - a.getIconHeight()) / 2);
+            b.paintIcon(c, g, x + a.getIconWidth() + gap, y + (alto - b.getIconHeight()) / 2);
         }
     }
 

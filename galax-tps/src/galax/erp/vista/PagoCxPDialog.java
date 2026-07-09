@@ -93,9 +93,7 @@ public class PagoCxPDialog extends JDialog {
         izq.add(titulo);
         izq.add(sub);
         head.add(izq, BorderLayout.WEST);
-        JLabel cerrar = new JLabel("✕");
-        cerrar.setFont(GalaxTheme.FUENTE_BODY);
-        cerrar.setForeground(GalaxTheme.TEXTO_TERCIARIO);
+        JLabel cerrar = new JLabel(galax.util.Iconos.icono("x", 14, GalaxTheme.TEXTO_TERCIARIO));
         cerrar.setCursor(new Cursor(Cursor.HAND_CURSOR));
         cerrar.addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent e) { dispose(); }

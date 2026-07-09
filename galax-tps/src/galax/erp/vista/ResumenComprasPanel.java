@@ -91,7 +91,13 @@ public class ResumenComprasPanel extends JPanel {
         fila.setOpaque(false);
         fila.setAlignmentX(Component.LEFT_ALIGNMENT);
         fila.setMaximumSize(new Dimension(Integer.MAX_VALUE, 70));
-        fila.add(Componentes.kpiPlano("Compras del mes", Fmt.solesMiles(r.comprasMes)));
+        // Criterio devengado: compromete la OC al emitirla (aprobada/enviada/recibida),
+        // no al pagarla — el pago de las compras a crédito es flujo de caja (Finanzas).
+        JPanel kpiCompras = Componentes.kpiPlano("Compras del mes", Fmt.solesMiles(r.comprasMes));
+        kpiCompras.setToolTipText("<html>Total comprometido en órdenes del mes (excluye borradores,<br>"
+            + "rechazadas y anuladas). El pago de las compras a crédito se sigue<br>"
+            + "en Cuentas por pagar y en el flujo de caja de Finanzas.</html>");
+        fila.add(kpiCompras);
         fila.add(Componentes.kpiPlano("OC por aprobar", String.valueOf(r.ocPorAprobar),
             r.ocPorAprobar > 0 ? BURDEOS : GalaxTheme.TEXTO_PRINCIPAL));
         fila.add(Componentes.kpiPlano("Proveedores activos", String.valueOf(r.proveedoresActivos)));

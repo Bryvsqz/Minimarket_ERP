@@ -142,7 +142,8 @@ public class BajasPanel extends JPanel {
             modelo.addRow(new Object[]{
                 b.getFechaHora() != null ? b.getFechaHora().toLocalDate().format(FMT) : "—",
                 b.getNombreProducto(),
-                b.getIdLote() != null ? "Lote " + b.getIdLote() : "—",
+                b.getNumeroLote() != null ? b.getNumeroLote()
+                    : (b.getIdLote() != null ? "Lote " + b.getIdLote() : "—"),
                 b.getCantidad(),
                 b.getMotivo(),
                 Fmt.soles(costoTotal),
@@ -153,38 +154,17 @@ public class BajasPanel extends JPanel {
     }
 
     /** Badge del motivo (Vencido/Dañado/Merma), mismos colores del mockup. */
-    private static class MotivoRenderer extends JLabel implements javax.swing.table.TableCellRenderer {
-        private Color bg = GalaxTheme.FONDO_PANEL;
-        private Color fondoCelda = GalaxTheme.FONDO_PANEL;
-        MotivoRenderer() { setOpaque(false); setBorder(new EmptyBorder(0, 4, 0, 4)); }
+    private static class MotivoRenderer implements javax.swing.table.TableCellRenderer {
         @Override public Component getTableCellRendererComponent(JTable t, Object val, boolean sel,
                                                                  boolean foco, int row, int col) {
             String motivo = String.valueOf(val);
-            String texto; Color fg;
+            String texto; Color fg, bg;
             switch (motivo) {
                 case BajaInventario.VENCIDO: texto = "Vencido"; fg = new Color(0x9B, 0x2C, 0x2C); bg = new Color(0xFB, 0xED, 0xED); break;
                 case BajaInventario.MERMA:   texto = "Merma";   fg = new Color(0x9A, 0x6A, 0x1B); bg = new Color(0xFB, 0xF1, 0xDF); break;
                 default:                     texto = "Dañado";  fg = new Color(0x6C, 0x75, 0x7D); bg = new Color(0xF1, 0xF2, 0xF4); break;
             }
-            setText(texto);
-            setFont(new Font("Segoe UI", Font.PLAIN, 11));
-            setForeground(fg);
-            fondoCelda = sel ? t.getSelectionBackground() : t.getBackground();
-            return this;
-        }
-        @Override protected void paintComponent(Graphics g) {
-            Graphics2D g2 = (Graphics2D) g.create();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(fondoCelda);
-            g2.fillRect(0, 0, getWidth(), getHeight());
-            FontMetrics fm = g2.getFontMetrics(getFont());
-            int tw = fm.stringWidth(getText()) + 20;
-            int th = fm.getHeight() + 2;
-            int y = (getHeight() - th) / 2;
-            g2.setColor(bg);
-            g2.fillRoundRect(4, y, Math.min(tw, getWidth() - 8), th, th, th);
-            g2.dispose();
-            super.paintComponent(g);
+            return Componentes.celdaPill(t, sel, texto, fg, bg);
         }
     }
 }

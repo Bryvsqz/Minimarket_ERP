@@ -9,12 +9,16 @@ import galax.util.GalaxTheme;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
+import java.awt.event.HierarchyEvent;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,6 +45,11 @@ public class LotesFefoPanel extends JPanel {
     private JLabel labelMensaje;
     private JLabel kpiTotal, kpiAlerta, kpiVencidos;
     private JCheckBox chkSoloAlertas;
+    private JTextField campoBusqueda;
+    private JComboBox<String> cboEstado;
+    // Cache en memoria para filtrar en vivo sin volver a consultar la BD.
+    private final List<Lote> lotesActuales = new ArrayList<>();
+    private final Map<Integer, String> nombres = new HashMap<>();
 
     public LotesFefoPanel(String token) {
         this.token = token;
@@ -62,7 +71,12 @@ public class LotesFefoPanel extends JPanel {
         labelMensaje.setForeground(GalaxTheme.TEXTO_TERCIARIO);
         add(labelMensaje, BorderLayout.SOUTH);
 
-        cargarLotes(false);
+        // Refresco en tiempo real: al volver a esta pestaña se recargan los lotes
+        // (una recepción en Compras crea lotes nuevos que deben verse sin relogin).
+        addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) cargarLotes();
+        });
+        cargarLotes();
     }
 
     // ── Construcción ─────────────────────────────────────────────────────────
@@ -76,14 +90,32 @@ public class LotesFefoPanel extends JPanel {
         titulo.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
         barra.add(titulo, BorderLayout.WEST);
 
-        JPanel acciones = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        JPanel acciones = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         acciones.setOpaque(false);
+
+        campoBusqueda = new JTextField(16);
+        GalaxTheme.estilizarCampo(campoBusqueda);
+        campoBusqueda.putClientProperty("JTextField.placeholderText", "Buscar por producto o N.° lote…");
+        campoBusqueda.getDocument().addDocumentListener(new DocumentListener() {
+            public void insertUpdate(DocumentEvent e) { aplicarFiltros(); }
+            public void removeUpdate(DocumentEvent e) { aplicarFiltros(); }
+            public void changedUpdate(DocumentEvent e) { aplicarFiltros(); }
+        });
+
+        cboEstado = new JComboBox<>(new String[]{"Todos", "Activo", "Agotado", "Vencido"});
+        cboEstado.setFont(GalaxTheme.FUENTE_BODY);
+        cboEstado.addActionListener(e -> aplicarFiltros());
+
         chkSoloAlertas = new JCheckBox("Solo alertas ≤ 30 días");
         chkSoloAlertas.setFont(GalaxTheme.FUENTE_BODY);
         chkSoloAlertas.setOpaque(false);
-        chkSoloAlertas.addActionListener(e -> cargarLotes(chkSoloAlertas.isSelected()));
+        chkSoloAlertas.addActionListener(e -> aplicarFiltros());
+
         JButton btnRef = GalaxTheme.botonSecundario("Refrescar");
-        btnRef.addActionListener(e -> cargarLotes(chkSoloAlertas.isSelected()));
+        btnRef.addActionListener(e -> cargarLotes());
+
+        acciones.add(campoBusqueda);
+        acciones.add(cboEstado);
         acciones.add(chkSoloAlertas);
         acciones.add(btnRef);
         barra.add(acciones, BorderLayout.EAST);
@@ -137,12 +169,12 @@ public class LotesFefoPanel extends JPanel {
 
     private JComponent construirPanelTabla() {
         modeloTabla = new DefaultTableModel(
-            new Object[]{"ID Lote", "Producto", "N.° Lote", "Vencimiento", "Stock", "Costo/u.", "Estado", "Alerta"}, 0) {
+            new Object[]{"Producto", "N.° Lote", "Recepción", "Vencimiento", "Stock", "Costo/u.", "Estado", "Alerta"}, 0) {
             @Override public boolean isCellEditable(int r, int c) { return false; }
         };
         tabla = new JTable(modeloTabla);
         Componentes.estilizarTabla(tabla);
-        int[] anchos = {55, 200, 130, 100, 55, 85, 80, 110};
+        int[] anchos = {200, 130, 100, 100, 55, 85, 80, 110};
         for (int i = 0; i < anchos.length; i++)
             tabla.getColumnModel().getColumn(i).setPreferredWidth(anchos[i]);
 
@@ -171,30 +203,53 @@ public class LotesFefoPanel extends JPanel {
 
     // ── Lógica ───────────────────────────────────────────────────────────────
 
-    private void cargarLotes(boolean soloAlertas) {
-        modeloTabla.setRowCount(0);
-        // Mapa id_producto → nombre para mostrar el producto de cada lote (el POJO Lote
-        // solo trae id_producto; el nombre se resuelve del catálogo en una sola consulta).
-        Map<Integer, String> nombres = new HashMap<>();
+    /** Recarga los lotes desde la BD y refresca el catálogo de nombres; luego filtra. */
+    private void cargarLotes() {
+        nombres.clear();
         for (Producto p : InventarioController.listarProductos(token))
             nombres.put(p.getId(), p.getNombre());
+        lotesActuales.clear();
+        lotesActuales.addAll(InventarioController.listarTodosLotes(token));
+        aplicarFiltros();
+    }
 
-        List<Lote> lotes = soloAlertas
-            ? InventarioController.listarLotesProximosVencer(token, DIAS_ALERTA)
-            : InventarioController.listarTodosLotes(token);
+    /** Aplica en memoria búsqueda + filtro de estado + alertas sobre {@link #lotesActuales}. */
+    private void aplicarFiltros() {
+        String q = campoBusqueda == null ? "" : campoBusqueda.getText().trim().toLowerCase();
+        String estadoSel = cboEstado == null ? "Todos" : (String) cboEstado.getSelectedItem();
+        boolean soloAlertas = chkSoloAlertas != null && chkSoloAlertas.isSelected();
 
+        modeloTabla.setRowCount(0);
         LocalDate hoy = LocalDate.now();
-        int cTotal = 0, cAlerta = 0, cVencidos = 0;
-        for (Lote l : lotes) {
+        int cTotal = 0, cAlerta = 0, cVencidos = 0, mostrados = 0;
+        for (Lote l : lotesActuales) {
             String alerta = "";
             long dias = hoy.until(l.getFechaVencimiento(), ChronoUnit.DAYS);
-            if (dias < 0)                 { alerta = "VENCIDO"; cVencidos++; }
-            else if (dias <= DIAS_ALERTA) { alerta = "PRÓXIMO"; cAlerta++;  }
+            if (dias < 0)                 alerta = "VENCIDO";
+            else if (dias <= DIAS_ALERTA) alerta = "PRÓXIMO";
+            // KPIs sobre el universo completo (no sobre el filtro visible).
             cTotal++;
+            if ("VENCIDO".equals(alerta)) cVencidos++;
+            else if ("PRÓXIMO".equals(alerta)) cAlerta++;
+
+            if (soloAlertas && alerta.isEmpty()) continue;
+            boolean pasaEstado;
+            if ("Todos".equals(estadoSel)) pasaEstado = true;
+            else if ("Vencido".equals(estadoSel))
+                pasaEstado = "VENCIDO".equalsIgnoreCase(l.getEstado()) || "VENCIDO".equals(alerta);
+            else pasaEstado = estadoSel != null && estadoSel.equalsIgnoreCase(l.getEstado());
+            if (!pasaEstado) continue;
+
+            String nombre = nombres.getOrDefault(l.getIdProducto(), "Producto " + l.getIdProducto());
+            if (!q.isEmpty()
+                && !nombre.toLowerCase().contains(q)
+                && !(l.getNumeroLote() != null && l.getNumeroLote().toLowerCase().contains(q))) continue;
+
+            mostrados++;
             modeloTabla.addRow(new Object[]{
-                l.getId(),
-                nombres.getOrDefault(l.getIdProducto(), "Producto " + l.getIdProducto()),
+                nombre,
                 l.getNumeroLote(),
+                l.getFechaIngreso() != null ? l.getFechaIngreso().format(FMT) : "—",
                 l.getFechaVencimiento().format(FMT),
                 l.getStockLote(), Fmt.soles(l.getCostoUnitario()),
                 l.getEstado(), alerta
@@ -204,18 +259,24 @@ public class LotesFefoPanel extends JPanel {
         kpiAlerta.setText(String.valueOf(cAlerta));
         kpiVencidos.setText(String.valueOf(cVencidos));
 
-        if (cVencidos > 0 || cAlerta > 0)
+        boolean filtrando = !q.isEmpty() || soloAlertas || (estadoSel != null && !"Todos".equals(estadoSel));
+        if (filtrando)
+            mostrarInfo("Mostrando " + mostrados + " de " + cTotal + " lote(s)");
+        else if (cVencidos > 0 || cAlerta > 0)
             mostrarAdvertencia(cVencidos + " vencido(s) · " + cAlerta + " próximo(s) a vencer");
         else
             mostrarInfo("Lotes cargados: " + cTotal);
     }
 
     private void mostrarInfo(String msg) {
+        labelMensaje.setIcon(null);
         labelMensaje.setText(msg);
         labelMensaje.setForeground(GalaxTheme.TEXTO_TERCIARIO);
     }
     private void mostrarAdvertencia(String msg) {
-        labelMensaje.setText("⚠  " + msg);
+        labelMensaje.setIcon(galax.util.Iconos.icono("alerta", 13, new Color(0x9A6A1B)));
+        labelMensaje.setIconTextGap(6);
+        labelMensaje.setText(msg);
         labelMensaje.setForeground(new Color(0x9A6A1B));
     }
 }

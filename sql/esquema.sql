@@ -266,6 +266,29 @@ CREATE TABLE ticket (
     impreso       BOOLEAN       NOT NULL DEFAULT false
 );
 
+-- Comprobante electrónico (boleta/factura ante SUNAT vía Nubefact). Uno por venta.
+-- 'modo' distingue REAL (emitido por el proveedor) de SIMULACION (generado local para
+-- la demo). Los enlaces y el hash los devuelve el proveedor; en simulación quedan nulos.
+CREATE TABLE comprobante_electronico (
+    id_comprobante SERIAL        PRIMARY KEY,
+    id_venta       INT           NOT NULL UNIQUE REFERENCES venta(id_venta) ON DELETE CASCADE,
+    tipo           VARCHAR(10)   NOT NULL DEFAULT 'BOLETA' CHECK (tipo IN ('BOLETA','FACTURA')),
+    serie          VARCHAR(6)    NOT NULL,
+    numero         INT           NOT NULL CHECK (numero > 0),
+    total_gravado  DECIMAL(12,2) NOT NULL CHECK (total_gravado >= 0),
+    total_igv      DECIMAL(12,2) NOT NULL CHECK (total_igv >= 0),
+    total          DECIMAL(12,2) NOT NULL CHECK (total >= 0),
+    estado         VARCHAR(12)   NOT NULL DEFAULT 'PENDIENTE'
+                   CHECK (estado IN ('PENDIENTE','ACEPTADO','RECHAZADO','SIMULADO')),
+    modo           VARCHAR(12)   NOT NULL DEFAULT 'SIMULACION' CHECK (modo IN ('REAL','SIMULACION')),
+    hash           VARCHAR(64),
+    enlace_pdf     VARCHAR(300),
+    enlace_xml     VARCHAR(300),
+    mensaje        VARCHAR(300),
+    fecha_emision  TIMESTAMP     NOT NULL DEFAULT now(),
+    UNIQUE (serie, numero)
+);
+
 -- Devolución: REEMBOLSO (devuelve dinero) o CAMBIO (entrega unidades, descuenta stock).
 -- Documento inmutable. En SQL el 'motivo' ya no corrompe nada (corrige PD-13 del AS-IS).
 CREATE TABLE devolucion (
@@ -413,6 +436,8 @@ CREATE TABLE gasto (
     monto          DECIMAL(12,2) NOT NULL CHECK (monto > 0),
     fecha          DATE          NOT NULL,
     descripcion    VARCHAR(160),
+    medio_pago     VARCHAR(15)   NOT NULL DEFAULT 'EFECTIVO'                  -- FIN-03 flujo de caja
+                   CHECK (medio_pago IN ('EFECTIVO','DIGITAL')),
     id_usuario     INT           NOT NULL REFERENCES usuario(id_usuario) ON DELETE RESTRICT,
     fecha_registro TIMESTAMP     NOT NULL DEFAULT now()
 );
@@ -596,6 +621,27 @@ INSERT INTO parametro (clave, valor, descripcion) VALUES
     ('puntos_por_sol_canje',  '100', 'Puntos equivalentes a S/ 1.00 de descuento al canjear (RF-VEN-01)'),
     ('canje_minimo_puntos',   '100', 'Mínimo de puntos para poder canjear (RF-VEN-01)'),
     ('segmento_periodo_dias', '90',  'Ventana en días para evaluar el segmento del cliente (RF-VEN-03)');
+
+-- Consulta de identidad RENIEC (DNI) / SUNAT (RUC): autocompletado opcional. El
+-- token lo entrega una web agregadora (APIs Perú, apis.net.pe, decolecta…) al
+-- registrarse; se pega en 'api_identidad_token'. Vacío = función deshabilitada
+-- (el sistema deja el ingreso manual). Las URLs admiten los placeholders {doc}/{token}.
+INSERT INTO parametro (clave, valor, descripcion) VALUES
+    ('api_dni_url', 'https://dniruc.apisperu.com/api/v1/dni/',
+     'URL base del servicio de consulta de DNI (RENIEC). Se le anexa el número y el token.'),
+    ('api_ruc_url', 'https://dniruc.apisperu.com/api/v1/ruc/',
+     'URL base del servicio de consulta de RUC (SUNAT). Se le anexa el número y el token.'),
+    ('api_identidad_token', '',
+     'Token del proveedor de APIs (RENIEC/SUNAT). Vacío = autocompletado deshabilitado.');
+
+-- Facturación electrónica (Nubefact). En SIMULACION el POS genera el comprobante
+-- localmente (para la demo); en REAL lo emite Nubefact con la URL+token de tu cuenta.
+INSERT INTO parametro (clave, valor, descripcion) VALUES
+    ('facturacion_modo', 'SIMULACION',
+     'Modo de facturación electrónica: SIMULACION (local) o REAL (emite vía Nubefact).'),
+    ('nubefact_url',   '', 'URL (ruta) de la API Nubefact de tu cuenta. Vacío = simulación.'),
+    ('nubefact_token', '', 'Token de la API Nubefact. Vacío = simulación.'),
+    ('serie_boleta',   'B001', 'Serie de las boletas electrónicas emitidas por el POS.');
 
 -- Umbrales de segmentación (RF-VEN-03): se evalúan de mayor a menor prioridad
 INSERT INTO segmento (nombre, min_compras, min_monto, orden_prioridad) VALUES

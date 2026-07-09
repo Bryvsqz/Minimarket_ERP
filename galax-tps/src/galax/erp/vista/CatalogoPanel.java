@@ -51,7 +51,7 @@ public class CatalogoPanel extends JPanel {
 
     public CatalogoPanel(String token) {
         this.token   = token;
-        this.esAdmin = GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR);
+        this.esAdmin = GestorSesion.tieneCapacidadAdmin(token);
 
         setLayout(new BorderLayout(0, 11));
         setBackground(GalaxTheme.FONDO_PRINCIPAL);
@@ -66,6 +66,11 @@ public class CatalogoPanel extends JPanel {
         add(labelMensaje, BorderLayout.SOUTH);
 
         categorias = InventarioController.listarCategorias(token);
+        // Refresco en tiempo real: al volver al catálogo se recargan stock y costo promedio
+        // (una recepción en Compras los cambia y deben verse sin cerrar sesión).
+        addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) cargar();
+        });
         cargar();
     }
 
@@ -196,12 +201,10 @@ public class CatalogoPanel extends JPanel {
     }
 
     private void mostrarInfo(String msg) {
-        labelMensaje.setText(msg);
-        labelMensaje.setForeground(GalaxTheme.TEXTO_TERCIARIO);
+        Componentes.mensaje(labelMensaje, null, msg, GalaxTheme.TEXTO_TERCIARIO);
     }
     private void mostrarError(String msg) {
-        labelMensaje.setText("✗  " + msg);
-        labelMensaje.setForeground(new Color(0xC62828));
+        Componentes.mensaje(labelMensaje, "x", msg, new Color(0xC62828));
     }
 
     /** DocumentListener mínimo que dispara un Runnable en cualquier cambio. */
@@ -214,36 +217,14 @@ public class CatalogoPanel extends JPanel {
     }
 
     /** Pill de estado (Activo/Inactivo). */
-    private class EstadoRenderer extends JLabel implements TableCellRenderer {
-        private Color bg = GalaxTheme.FONDO_PANEL;
-        private Color fondoCelda = GalaxTheme.FONDO_PANEL;
-        EstadoRenderer() {
-            setOpaque(false);
-            setBorder(new EmptyBorder(0, 4, 0, 4));
-        }
+    private class EstadoRenderer implements TableCellRenderer {
         @Override public Component getTableCellRendererComponent(JTable t, Object val, boolean sel,
                                                                  boolean foco, int row, int col) {
             boolean activo = "ACTIVO".equals(val);
-            setText(activo ? "Activo" : "Inactivo");
-            setFont(new Font("Segoe UI", Font.PLAIN, 11));
-            setForeground(activo ? new Color(0x1F, 0x6B, 0x3B) : GalaxTheme.TEXTO_SECUNDARIO);
-            bg = activo ? new Color(0xE8, 0xF3, 0xEC) : new Color(0xF1, 0xF2, 0xF4);
-            fondoCelda = sel ? t.getSelectionBackground() : t.getBackground();
-            return this;
-        }
-        @Override protected void paintComponent(Graphics g) {
-            Graphics2D g2 = (Graphics2D) g.create();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(fondoCelda);
-            g2.fillRect(0, 0, getWidth(), getHeight());
-            FontMetrics fm = g2.getFontMetrics(getFont());
-            int tw = fm.stringWidth(getText()) + 22;
-            int th = fm.getHeight() + 2;
-            int y = (getHeight() - th) / 2;
-            g2.setColor(bg);
-            g2.fillRoundRect(4, y, Math.min(tw, getWidth() - 8), th, th, th);
-            g2.dispose();
-            super.paintComponent(g);
+            return Componentes.celdaPill(t, sel,
+                activo ? "Activo" : "Inactivo",
+                activo ? new Color(0x1F, 0x6B, 0x3B) : GalaxTheme.TEXTO_SECUNDARIO,
+                activo ? new Color(0xE8, 0xF3, 0xEC) : new Color(0xF1, 0xF2, 0xF4));
         }
     }
 }

@@ -75,7 +75,8 @@ son la fuente de verdad de qué construir. Implementa primero los "Must".
 - /galax-tps  → código Java (MVC) del ERP en `galax.erp.*` (dominio BigDecimal +
                 persistencia JDBC); el entry point y utilidades compartidas en
                 `galax.*` (Main, util). Jars en /galax-tps/lib (FlatLaf, driver
-                PostgreSQL, XChart, Ikonli); compilados en /galax-tps/out (ignorados por Git).
+                PostgreSQL, XChart, Ikonli, OpenPDF + Apache POI para los reportes
+                PDF/Excel); compilados en /galax-tps/out (ignorados por Git).
 - /sql        → esquema PostgreSQL (esquema.sql: estructura + seeds de config),
                 semilla de datos de prueba (datos.sql: dump reproducible) y modelo
                 para dbdiagram.io (galax_erp.dbml).

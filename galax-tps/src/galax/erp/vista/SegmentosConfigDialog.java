@@ -133,7 +133,7 @@ public class SegmentosConfigDialog extends JDialog {
 
     private void guardar() {
         if (segPreferente == null || segRecurrente == null) {
-            mostrar("✗  No se cargaron las reglas.", GalaxTheme.ACCION_CRITICA);
+            mostrar("No se cargaron las reglas.", GalaxTheme.ACCION_CRITICA);
             return;
         }
         try {
@@ -145,15 +145,15 @@ public class SegmentosConfigDialog extends JDialog {
 
             SegmentoController.Resultado r = SegmentoController.guardar(token, dias, config.segmentos);
             if (r.fueExitoso()) {
-                mostrar("✓  " + r.getMensaje(), GalaxTheme.EXITO);
+                mostrar(r.getMensaje(), GalaxTheme.EXITO);
                 if (alCambiar != null) alCambiar.run();
             } else {
-                mostrar("✗  " + r.getMensaje(), GalaxTheme.ACCION_CRITICA);
+                mostrar(r.getMensaje(), GalaxTheme.ACCION_CRITICA);
             }
         } catch (NumberFormatException ex) {
-            mostrar("✗  Revise que los valores sean numéricos.", GalaxTheme.ACCION_CRITICA);
+            mostrar("Revise que los valores sean numéricos.", GalaxTheme.ACCION_CRITICA);
         } catch (IllegalArgumentException ex) {
-            mostrar("✗  " + ex.getMessage(), GalaxTheme.ACCION_CRITICA);
+            mostrar(ex.getMessage(), GalaxTheme.ACCION_CRITICA);
         }
     }
 
@@ -239,8 +239,8 @@ public class SegmentosConfigDialog extends JDialog {
     }
 
     private void mostrar(String msg, Color color) {
-        lblEstado.setText(msg);
-        lblEstado.setForeground(color);
+        galax.erp.vista.componentes.Componentes.mensaje(lblEstado,
+            color == GalaxTheme.EXITO ? "check" : "x", msg, color);
     }
 
     private static String entero(BigDecimal v) {

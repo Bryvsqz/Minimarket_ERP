@@ -1,6 +1,7 @@
 package galax.erp.vista.componentes;
 
 import galax.util.GalaxTheme;
+import galax.util.Iconos;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -224,6 +225,29 @@ public final class Componentes {
         l.setBorder(new EmptyBorder(2, 10, 2, 10));
         l.setOpaque(false);
         return l;
+    }
+
+    /**
+     * Viste un label de estado con ícono Feather + texto. Reemplaza los prefijos
+     * de texto "✓ / ✗ / ⚠": esos glifos no existen en la fuente de la UI y se
+     * pintaban como rectángulos grises (tofu).
+     */
+    public static void mensaje(JLabel l, String icono, String texto, Color color) {
+        l.setIcon(icono == null ? null : Iconos.icono(icono, 13, color));
+        l.setIconTextGap(6);
+        l.setText(texto);
+        l.setForeground(color);
+    }
+
+    /**
+     * Celda de tabla con un pill de estado: la burbuja conserva su tamaño natural
+     * (texto centrado dentro) en vez de estirarse por toda la celda.
+     */
+    public static JComponent celdaPill(JTable t, boolean sel, String texto, Color fg, Color bg) {
+        JPanel wrap = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 6));
+        wrap.setBackground(sel ? t.getSelectionBackground() : t.getBackground());
+        wrap.add(pill(texto, fg, bg));
+        return wrap;
     }
 
     /** Aplica el estilo estándar del ERP a una tabla de listado (fila alta, header plano). */

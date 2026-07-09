@@ -42,7 +42,7 @@ public class PromocionesPanel extends JPanel {
 
     public PromocionesPanel(String token) {
         this.token = token;
-        this.esAdmin = GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR);
+        this.esAdmin = GestorSesion.tieneCapacidadAdmin(token);
 
         setLayout(new BorderLayout(0, 11));
         setBackground(GalaxTheme.FONDO_PRINCIPAL);
@@ -190,38 +190,17 @@ public class PromocionesPanel extends JPanel {
     }
 
     /** Renderer del badge de estado de la promoción. */
-    private static class EstadoRenderer extends JLabel implements javax.swing.table.TableCellRenderer {
-        private Color bg = GalaxTheme.FONDO_PANEL;
-        private Color fondoCelda = GalaxTheme.FONDO_PANEL;
-        EstadoRenderer() { setOpaque(false); setBorder(new EmptyBorder(0, 4, 0, 4)); }
+    private static class EstadoRenderer implements javax.swing.table.TableCellRenderer {
         @Override public Component getTableCellRendererComponent(JTable t, Object val, boolean sel,
                                                                  boolean foco, int row, int col) {
             String e = String.valueOf(val);
-            Color fg;
+            Color fg, bg;
             switch (e) {
                 case Promocion.VIGENTE:    fg = new Color(0x1F,0x6B,0x3B); bg = new Color(0xE8,0xF3,0xEC); break;
                 case Promocion.PROGRAMADA: fg = new Color(0x1B,0x6C,0xA8); bg = new Color(0xE8,0xF1,0xF8); break;
                 default:                   fg = new Color(0x6C,0x75,0x7D); bg = new Color(0xF1,0xF2,0xF4); break;
             }
-            setText(legible(e));
-            setFont(new Font("Segoe UI", Font.PLAIN, 11));
-            setForeground(fg);
-            this.fondoCelda = sel ? t.getSelectionBackground() : t.getBackground();
-            return this;
-        }
-        @Override protected void paintComponent(Graphics g) {
-            Graphics2D g2 = (Graphics2D) g.create();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(fondoCelda);
-            g2.fillRect(0, 0, getWidth(), getHeight());
-            FontMetrics fm = g2.getFontMetrics(getFont());
-            int tw = fm.stringWidth(getText()) + 20;
-            int th = fm.getHeight() + 2;
-            int y = (getHeight() - th) / 2;
-            g2.setColor(bg);
-            g2.fillRoundRect(4, y, Math.min(tw, getWidth() - 8), th, th, th);
-            g2.dispose();
-            super.paintComponent(g);
+            return Componentes.celdaPill(t, sel, legible(e), fg, bg);
         }
     }
 }

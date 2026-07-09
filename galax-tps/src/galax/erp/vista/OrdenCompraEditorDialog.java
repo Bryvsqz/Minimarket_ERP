@@ -6,6 +6,7 @@ import galax.erp.controlador.InventarioController;
 import galax.erp.dominio.DetalleOrdenCompra;
 import galax.erp.dominio.OrdenCompra;
 import galax.erp.dominio.Producto;
+import galax.erp.dominio.ProductoProveedor;
 import galax.erp.dominio.Proveedor;
 import galax.erp.vista.componentes.Componentes;
 import galax.util.GalaxTheme;
@@ -56,9 +57,13 @@ public class OrdenCompraEditorDialog extends JDialog {
     private DefaultTableModel modeloLineas;
     private JTable tablaLineas;
 
-    /** Catálogo por nombre (editor de la columna Producto) e índice por id. */
+    /** Catálogo activo completo (resuelve líneas existentes) e índice por id. */
     private final Map<String, Producto> productosPorNombre = new LinkedHashMap<>();
     private final Map<Integer, Producto> productosPorId = new LinkedHashMap<>();
+    /** Subconjunto que suministra el proveedor seleccionado (poblado del combo de la columna Producto). */
+    private final Map<String, Producto> productosDelProveedor = new LinkedHashMap<>();
+    private JComboBox<String> comboProd;
+    private boolean cuerpoListo = false;
     private boolean recalculando = false;
     /** Índices de filas con cantidad o costo inválidos: bloquean el guardado. */
     private final java.util.Set<Integer> filasInvalidas = new java.util.LinkedHashSet<>();
@@ -121,14 +126,6 @@ public class OrdenCompraEditorDialog extends JDialog {
         izq.add(titulo);
         izq.add(Componentes.pill("Borrador", GalaxTheme.TEXTO_SECUNDARIO, new Color(0xF1, 0xF2, 0xF4)));
         head.add(izq, BorderLayout.WEST);
-        JLabel cerrar = new JLabel("✕");
-        cerrar.setFont(GalaxTheme.FUENTE_BODY);
-        cerrar.setForeground(GalaxTheme.TEXTO_TERCIARIO);
-        cerrar.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        cerrar.addMouseListener(new MouseAdapter() {
-            @Override public void mouseClicked(MouseEvent e) { dispose(); }
-        });
-        head.add(cerrar, BorderLayout.EAST);
         norte.add(head);
         return norte;
     }
@@ -257,6 +254,7 @@ public class OrdenCompraEditorDialog extends JDialog {
             seleccionarProveedor(borrador.getIdProveedor());
             cboProveedor.setEnabled(false);   // el proveedor del borrador no cambia
         }
+        cuerpoListo = true;
         return cuerpo;
     }
 
@@ -273,7 +271,7 @@ public class OrdenCompraEditorDialog extends JDialog {
         for (int i = 0; i < anchos.length; i++)
             tablaLineas.getColumnModel().getColumn(i).setPreferredWidth(anchos[i]);
 
-        JComboBox<String> comboProd = new JComboBox<>(productosPorNombre.keySet().toArray(new String[0]));
+        comboProd = new JComboBox<>();   // se llena según el proveedor seleccionado
         comboProd.setFont(GalaxTheme.FUENTE_BODY);
         tablaLineas.getColumnModel().getColumn(0).setCellEditor(new DefaultCellEditor(comboProd));
 
@@ -315,6 +313,16 @@ public class OrdenCompraEditorDialog extends JDialog {
                 if (p != null) {
                     recalculando = true;
                     modeloLineas.setValueAt(textoCosto(p.getCostoPromedio()), e.getFirstRow(), 2);
+                    recalculando = false;
+                }
+            }
+            // Costo digitado con más de 2 decimales → se redondea solo (HALF_UP),
+            // el precio pactado se expresa en céntimos de sol.
+            if (e.getColumn() == 2 && e.getFirstRow() >= 0) {
+                BigDecimal c = parseCosto(modeloLineas.getValueAt(e.getFirstRow(), 2));
+                if (c != null && c.scale() > 2) {
+                    recalculando = true;
+                    modeloLineas.setValueAt(textoCosto(c), e.getFirstRow(), 2);
                     recalculando = false;
                 }
             }
@@ -365,10 +373,29 @@ public class OrdenCompraEditorDialog extends JDialog {
     // ── Lógica de líneas y totales ───────────────────────────────────────────
 
     private void agregarLinea() {
-        if (productosPorNombre.isEmpty()) { labelError.setText("No hay productos activos en el catálogo."); return; }
-        String primero = productosPorNombre.keySet().iterator().next();
+        if (productosDelProveedor.isEmpty()) {
+            labelError.setText("El proveedor seleccionado no tiene productos asignados. "
+                + "Vincúlalos primero en Proveedores."); return;
+        }
+        String primero = productosDelProveedor.keySet().iterator().next();
         modeloLineas.addRow(new Object[]{primero, 1,
-            textoCosto(productosPorNombre.get(primero).getCostoPromedio()), "", "✕"});
+            textoCosto(productosDelProveedor.get(primero).getCostoPromedio()), "", "✕"});
+        recalcular();
+    }
+
+    /**
+     * Precarga la orden con un proveedor y sus líneas sugeridas (idProducto → cantidad).
+     * Lo usa "Generar OC" de Reposición (INV-04 c3): la cantidad sugerida es la base de la orden.
+     */
+    public void precargar(int idProveedor, Map<Integer, Integer> cantidades) {
+        seleccionarProveedor(idProveedor);   // dispara el filtrado de productos del proveedor
+        modeloLineas.setRowCount(0);
+        for (Map.Entry<Integer, Integer> e : cantidades.entrySet()) {
+            Producto p = productosPorId.get(e.getKey());
+            if (p == null) continue;
+            modeloLineas.addRow(new Object[]{p.getNombre(), e.getValue(),
+                textoCosto(p.getCostoPromedio()), "", "✕"});
+        }
         recalcular();
     }
 
@@ -437,6 +464,31 @@ public class OrdenCompraEditorDialog extends JDialog {
         lblInfoProveedor.setText(p == null ? " "
             : "RUC " + p.getRuc() + " · "
               + (Proveedor.COND_CREDITO.equals(p.getCondicionPago()) ? "Crédito" : "Contado"));
+        // Filtra el combo de la columna Producto a lo que suministra ESTE proveedor (RF-COM-01).
+        boolean cambioDeUsuario = cuerpoListo && borrador == null;
+        recargarProductosDeProveedor();
+        if (cambioDeUsuario) {   // al cambiar de proveedor, el detalle previo ya no aplica
+            if (tablaLineas != null && tablaLineas.isEditing()) tablaLineas.getCellEditor().stopCellEditing();
+            modeloLineas.setRowCount(0);
+            recalcular();
+        }
+    }
+
+    /** Rearma el combo de la columna Producto con lo que suministra el proveedor seleccionado. */
+    private void recargarProductosDeProveedor() {
+        productosDelProveedor.clear();
+        Proveedor prov = (Proveedor) cboProveedor.getSelectedItem();
+        if (prov != null) {
+            for (ProductoProveedor pp : ComprasController.listarProductosDeProveedor(token, prov.getId())) {
+                Producto p = productosPorId.get(pp.getIdProducto());
+                if (p != null && "ACTIVO".equals(p.getEstado()))
+                    productosDelProveedor.put(p.getNombre(), p);
+            }
+        }
+        if (comboProd != null) {
+            comboProd.removeAllItems();
+            for (String nombre : productosDelProveedor.keySet()) comboProd.addItem(nombre);
+        }
     }
 
     private void seleccionarProveedor(int idProveedor) {
@@ -462,12 +514,11 @@ public class OrdenCompraEditorDialog extends JDialog {
         catch (Exception e) { return null; }
     }
 
-    /** Texto editable de un costo: sin ceros de cola y con 2 decimales mínimos. */
+    /** Texto editable de un costo, redondeado a 2 decimales (el costo promedio
+     *  puede traer más precisión y era tedioso redondearlo a mano). */
     private static String textoCosto(BigDecimal c) {
         if (c == null || c.signum() <= 0) return "";
-        BigDecimal limpio = c.stripTrailingZeros();
-        if (limpio.scale() < 2) limpio = limpio.setScale(2);
-        return limpio.toPlainString();
+        return c.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString();
     }
 
     // ── Guardar / Enviar ─────────────────────────────────────────────────────
@@ -488,7 +539,8 @@ public class OrdenCompraEditorDialog extends JDialog {
         for (int i = 0; i < modeloLineas.getRowCount(); i++) {
             Producto p = productosPorNombre.get(String.valueOf(modeloLineas.getValueAt(i, 0)));
             int cant = parseCantidad(modeloLineas.getValueAt(i, 1));
-            BigDecimal costo = parseCosto(modeloLineas.getValueAt(i, 2));
+            BigDecimal costo = parseCosto(modeloLineas.getValueAt(i, 2))
+                .setScale(2, java.math.RoundingMode.HALF_UP);
             lineas.add(new ComprasController.LineaOC(p.getId(), cant, costo));
         }
         if (lineas.isEmpty()) { labelError.setText("Agregue al menos una línea."); return; }

@@ -10,6 +10,7 @@ import galax.erp.dominio.Usuario;
 import galax.erp.seguridad.GestorSesion;
 import galax.erp.vista.componentes.Componentes;
 import galax.util.GalaxTheme;
+import galax.util.Iconos;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -371,7 +372,7 @@ public class OrdenesCompraPanel extends JPanel {
         }
     }
 
-    /** Acción por fila: ✎ (editar borrador) o "Ver" (detalle tipo ticket). */
+    /** Acción por fila: lápiz (editar borrador) u ojo (ver detalle tipo ticket). */
     private class AccionRenderer implements TableCellRenderer {
         @Override public Component getTableCellRendererComponent(JTable t, Object v,
                 boolean sel, boolean foc, int fila, int col) {
@@ -379,12 +380,14 @@ public class OrdenesCompraPanel extends JPanel {
             wrap.setBackground(sel ? t.getSelectionBackground() : t.getBackground());
             if (fila < filtradas.size()) {
                 boolean borrador = filtradas.get(fila).getEstado().equals(OrdenCompra.BORRADOR);
-                JLabel l = new JLabel(borrador && puedeCrear ? "✎" : "Ver");
-                l.setFont(borrador && puedeCrear
-                    ? new Font("Segoe UI", Font.PLAIN, 14) : GalaxTheme.FUENTE_CAPTION);
-                l.setForeground(borrador && puedeCrear
-                    ? GalaxTheme.TEXTO_SECUNDARIO : GalaxTheme.ACCION_PRIMARIA);
-                l.setToolTipText(borrador && puedeCrear ? "Editar borrador" : "Ver detalle");
+                JLabel l;
+                if (borrador && puedeCrear) {
+                    l = new JLabel(Iconos.gris("edit", 15));
+                    l.setToolTipText("Editar borrador");
+                } else {
+                    l = new JLabel(Iconos.gris("eye", 15));
+                    l.setToolTipText("Ver detalle");
+                }
                 wrap.add(l);
             }
             return wrap;

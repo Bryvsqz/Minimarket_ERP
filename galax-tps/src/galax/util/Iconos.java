@@ -43,6 +43,8 @@ public final class Iconos {
         Map.entry("trash",    Feather.TRASH_2),
         Map.entry("eye",      Feather.EYE),
         Map.entry("alerta",   Feather.ALERT_TRIANGLE),
+        // Inactivar un maestro (proveedor): círculo con barra, equivalente al ⊘ del mockup.
+        Map.entry("inactivar", Feather.SLASH),
         // Navegación / módulos (sidebar y "ruta del negocio" comparten el mismo mapeo).
         // ti-layout-dashboard → LAYOUT (no existe un ícono de grilla de tablero en Feather).
         Map.entry("layout",    Feather.LAYOUT),
@@ -51,6 +53,9 @@ public final class Iconos {
         Map.entry("truck",     Feather.TRUCK),
         Map.entry("dollar",    Feather.DOLLAR_SIGN),
         Map.entry("chevron",   Feather.CHEVRON_RIGHT),
+        // Chevron de expandir/colapsar (filas desplegables); antes era el texto "▸/▾",
+        // que la fuente no tiene y se pintaba como un rectángulo gris.
+        Map.entry("chevron-down", Feather.CHEVRON_DOWN),
         // "Requiere tu atención" (dashboard admin) y accesos rápidos.
         Map.entry("clock",      Feather.CLOCK),
         // ti-receipt-refund (OC rechazada) no existe en Feather; x-circle es el sustituto.
@@ -65,8 +70,48 @@ public final class Iconos {
         Map.entry("smartphone", Feather.SMARTPHONE),
         // Sin ícono de "receipt" en el mockup del POS para devoluciones; corner-up-left
         // (flecha de retorno) es el sustituto semántico más cercano.
-        Map.entry("devolver",   Feather.CORNER_UP_LEFT)
+        Map.entry("devolver",   Feather.CORNER_UP_LEFT),
+        // Íconos de categorías de producto (estado de resultados) y genérico de respaldo.
+        Map.entry("tag",         Feather.TAG),
+        Map.entry("coffee",      Feather.COFFEE),
+        Map.entry("droplet",     Feather.DROPLET),
+        Map.entry("wind",        Feather.WIND),
+        Map.entry("package",     Feather.PACKAGE),
+        Map.entry("shopping-bag", Feather.SHOPPING_BAG)
     );
+
+    /**
+     * Heurística nombre-de-categoría → ícono. Las categorías son datos (no tienen
+     * columna de ícono), así que se mapean por palabra clave con un genérico de respaldo.
+     */
+    private static final Map<String, String> CAT_ICONO = Map.ofEntries(
+        Map.entry("abarrote", "box"),
+        Map.entry("bebida",   "coffee"),
+        Map.entry("gaseosa",  "coffee"),
+        Map.entry("licor",    "coffee"),
+        Map.entry("agua",     "droplet"),
+        Map.entry("lacteo",   "droplet"),
+        Map.entry("lácteo",   "droplet"),
+        Map.entry("limpieza", "wind"),
+        Map.entry("aseo",     "wind"),
+        Map.entry("higiene",  "wind"),
+        Map.entry("snack",    "package"),
+        Map.entry("galleta",  "package"),
+        Map.entry("golosina", "gift"),
+        Map.entry("dulce",    "gift"),
+        Map.entry("perecible", "shopping-bag"),
+        Map.entry("fruta",    "shopping-bag"),
+        Map.entry("verdura",  "shopping-bag"),
+        Map.entry("carne",    "shopping-bag")
+    );
+
+    /** Ícono representativo de una categoría de producto (o "tag" genérico si no hay match). */
+    public static Icon iconoCategoria(String nombreCategoria, int px, Color color) {
+        String n = nombreCategoria == null ? "" : nombreCategoria.toLowerCase();
+        for (Map.Entry<String, String> e : CAT_ICONO.entrySet())
+            if (n.contains(e.getKey())) return icono(e.getValue(), px, color);
+        return icono("tag", px, color);
+    }
 
     public static Icon icono(String nombre, int px, Color color) {
         Ikon ikon = MAPA.get(nombre);

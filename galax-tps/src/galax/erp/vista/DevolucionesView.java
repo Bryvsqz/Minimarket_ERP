@@ -228,11 +228,9 @@ public class DevolucionesView extends JFrame {
     }
 
     private void mostrarExito(String msg) {
-        labelMensaje.setText("  ✓  " + msg);
-        labelMensaje.setForeground(new Color(0x2E7D32));
+        galax.erp.vista.componentes.Componentes.mensaje(labelMensaje, "check", msg, new Color(0x2E7D32));
     }
     private void mostrarError(String msg) {
-        labelMensaje.setText("  ✗  " + msg);
-        labelMensaje.setForeground(new Color(0xC62828));
+        galax.erp.vista.componentes.Componentes.mensaje(labelMensaje, "x", msg, new Color(0xC62828));
     }
 }

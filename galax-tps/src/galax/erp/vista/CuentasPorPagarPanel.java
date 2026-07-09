@@ -9,6 +9,8 @@ import galax.util.GalaxTheme;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableCellRenderer;
@@ -19,6 +21,7 @@ import java.awt.event.MouseEvent;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -51,8 +54,11 @@ public class CuentasPorPagarPanel extends JPanel {
     private JLabel labelMensaje;
 
     private List<CuentaPorPagar> cxpsCargadas = List.of();
+    private List<CuentaPorPagar> cxpsFiltradas = new ArrayList<>();
     private List<OrdenCompra> ordenes = List.of();
     private List<Proveedor> proveedores = List.of();
+    private JTextField campoBusqueda;
+    private JComboBox<String> cboEstado;
 
     public CuentasPorPagarPanel(String token) {
         this.token = token;
@@ -61,7 +67,11 @@ public class CuentasPorPagarPanel extends JPanel {
         setBackground(GalaxTheme.FONDO_PRINCIPAL);
         setBorder(new EmptyBorder(4, 2, 2, 2));
 
-        add(construirKpis(), BorderLayout.NORTH);
+        JPanel norte = new JPanel(new BorderLayout(0, 10));
+        norte.setOpaque(false);
+        norte.add(construirKpis(), BorderLayout.NORTH);
+        norte.add(construirBarraFiltros(), BorderLayout.SOUTH);
+        add(norte, BorderLayout.NORTH);
         add(construirTabla(), BorderLayout.CENTER);
         add(construirPie(), BorderLayout.SOUTH);
 
@@ -99,6 +109,26 @@ public class CuentasPorPagarPanel extends JPanel {
         return p;
     }
 
+    /** Búsqueda por proveedor (en vivo) + filtro de estado, al estilo de las demás pestañas. */
+    private JComponent construirBarraFiltros() {
+        JPanel barra = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        barra.setOpaque(false);
+        campoBusqueda = new JTextField(20);
+        GalaxTheme.estilizarCampo(campoBusqueda);
+        campoBusqueda.putClientProperty("JTextField.placeholderText", "Buscar por proveedor u OC…");
+        campoBusqueda.getDocument().addDocumentListener(new DocumentListener() {
+            public void insertUpdate(DocumentEvent e) { filtrar(); }
+            public void removeUpdate(DocumentEvent e) { filtrar(); }
+            public void changedUpdate(DocumentEvent e) { filtrar(); }
+        });
+        cboEstado = new JComboBox<>(new String[]{"Todos", "Pendiente", "Parcial", "Pagada"});
+        cboEstado.setFont(GalaxTheme.FUENTE_BODY);
+        cboEstado.addActionListener(e -> filtrar());
+        barra.add(campoBusqueda);
+        barra.add(cboEstado);
+        return barra;
+    }
+
     private JComponent construirTabla() {
         modeloTabla = new DefaultTableModel(
             new Object[]{"Proveedor", "OC", "Vence", "Monto", "Saldo", "Estado"}, 0) {
@@ -124,7 +154,7 @@ public class CuentasPorPagarPanel extends JPanel {
         tabla.addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent e) {
                 int fila = tabla.rowAtPoint(e.getPoint());
-                if (fila >= 0 && fila < cxpsCargadas.size()) abrirPago(cxpsCargadas.get(fila));
+                if (fila >= 0 && fila < cxpsFiltradas.size()) abrirPago(cxpsFiltradas.get(fila));
             }
         });
 
@@ -146,31 +176,53 @@ public class CuentasPorPagarPanel extends JPanel {
         cxpsCargadas = ComprasController.listarCxP(token);
         ordenes      = ComprasController.listarOrdenes(token);
         proveedores  = ComprasController.listarProveedores(token);
+        filtrar();
+    }
+
+    /** Reconstruye la tabla aplicando búsqueda por proveedor + filtro de estado. */
+    private void filtrar() {
+        String q = campoBusqueda == null ? "" : campoBusqueda.getText().trim().toLowerCase();
+        String estadoSel = cboEstado == null ? "Todos" : (String) cboEstado.getSelectedItem();
 
         modeloTabla.setRowCount(0);
+        cxpsFiltradas = new ArrayList<>();
         BigDecimal total = BigDecimal.ZERO, porVencer = BigDecimal.ZERO, vencido = BigDecimal.ZERO;
         LocalDate hoy = LocalDate.now();
         for (CuentaPorPagar c : cxpsCargadas) {
-            modeloTabla.addRow(new Object[]{
-                nombreProveedor(c.getIdOrden()),
-                "OC-" + c.getIdOrden(),
-                c.getFechaVencimiento() != null ? c.getFechaVencimiento().format(FMT) : "—",
-                Fmt.entero(c.getMonto().longValue()),
-                Fmt.entero(c.getSaldo().longValue()),
-                c.getEstado()
-            });
+            // KPIs sobre TODAS las cuentas (no sobre el filtro visible).
             if (!CuentaPorPagar.PAGADA.equals(c.getEstado()) && c.getFechaVencimiento() != null) {
                 total = total.add(c.getSaldo());
                 long dias = java.time.temporal.ChronoUnit.DAYS.between(hoy, c.getFechaVencimiento());
                 if (dias < 0) vencido = vencido.add(c.getSaldo());
                 else if (dias <= 7) porVencer = porVencer.add(c.getSaldo());
             }
+            String prov = nombreProveedor(c.getIdOrden());
+            if (!"Todos".equals(estadoSel) && !estadoSel.equalsIgnoreCase(c.getEstado())) continue;
+            // Matchea proveedor o número de orden ("oc-12", "OC-0012" o el id a secas).
+            String ocCorto = "oc-" + c.getIdOrden();
+            String ocLargo = String.format("oc-%04d", c.getIdOrden());
+            if (!q.isEmpty() && !prov.toLowerCase().contains(q)
+                && !ocCorto.contains(q) && !ocLargo.contains(q)
+                && !String.valueOf(c.getIdOrden()).contains(q)) continue;
+            cxpsFiltradas.add(c);
+            modeloTabla.addRow(new Object[]{
+                prov,
+                "OC-" + c.getIdOrden(),
+                c.getFechaVencimiento() != null ? c.getFechaVencimiento().format(FMT) : "—",
+                Fmt.entero(c.getMonto().longValue()),
+                Fmt.entero(c.getSaldo().longValue()),
+                c.getEstado()
+            });
         }
         kpiTotal.setText(Fmt.solesMiles(total));
         kpiPorVencer.setText(Fmt.solesMiles(porVencer));
         kpiVencido.setText(Fmt.solesMiles(vencido));
-        labelMensaje.setText(cxpsCargadas.size()
-            + " cuenta(s)  ·  Clic en una cuenta para registrar un pago total o parcial");
+
+        boolean filtrando = !q.isEmpty() || (estadoSel != null && !"Todos".equals(estadoSel));
+        labelMensaje.setText((filtrando
+                ? cxpsFiltradas.size() + " de " + cxpsCargadas.size() + " cuenta(s)"
+                : cxpsCargadas.size() + " cuenta(s)")
+            + "  ·  Clic en una cuenta para registrar un pago total o parcial");
     }
 
     private String nombreProveedor(int idOrden) {
@@ -202,8 +254,8 @@ public class CuentasPorPagarPanel extends JPanel {
                 boolean sel, boolean foc, int fila, int col) {
             Component c = super.getTableCellRendererComponent(t, v, sel, foc, fila, col);
             Color color = GalaxTheme.TEXTO_SECUNDARIO;
-            if (fila < cxpsCargadas.size()) {
-                CuentaPorPagar cxp = cxpsCargadas.get(fila);
+            if (fila < cxpsFiltradas.size()) {
+                CuentaPorPagar cxp = cxpsFiltradas.get(fila);
                 if (!CuentaPorPagar.PAGADA.equals(cxp.getEstado()) && cxp.getFechaVencimiento() != null) {
                     long dias = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), cxp.getFechaVencimiento());
                     if (dias < 0) color = GalaxTheme.ACCION_PRIMARIA;
@@ -225,9 +277,9 @@ public class CuentasPorPagarPanel extends JPanel {
                 case CuentaPorPagar.PAGADA:  bg = BADGE_PAGADA_BG;  fg = BADGE_PAGADA_FG;  break;
                 case CuentaPorPagar.PARCIAL: bg = BADGE_PARCIAL_BG; fg = BADGE_PARCIAL_FG; break;
                 default:
-                    boolean vencida = fila < cxpsCargadas.size()
-                        && cxpsCargadas.get(fila).getFechaVencimiento() != null
-                        && cxpsCargadas.get(fila).getFechaVencimiento().isBefore(LocalDate.now());
+                    boolean vencida = fila < cxpsFiltradas.size()
+                        && cxpsFiltradas.get(fila).getFechaVencimiento() != null
+                        && cxpsFiltradas.get(fila).getFechaVencimiento().isBefore(LocalDate.now());
                     bg = vencida ? BADGE_VENCIDO_BG : GRIS_BG;
                     fg = vencida ? GalaxTheme.ACCION_PRIMARIA : GalaxTheme.TEXTO_SECUNDARIO;
             }

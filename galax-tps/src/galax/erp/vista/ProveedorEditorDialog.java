@@ -9,6 +9,7 @@ import galax.erp.dominio.Proveedor;
 import galax.erp.vista.componentes.Componentes;
 import galax.erp.vista.componentes.ToggleSegmentado;
 import galax.util.GalaxTheme;
+import galax.util.Iconos;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -50,6 +51,8 @@ public class ProveedorEditorDialog extends JDialog {
 
     private DefaultTableModel modeloProductos;
     private final List<ProductoProveedor> vinculos = new ArrayList<>();
+    // Snapshot al abrir: permite calcular altas/bajas y que "Cancelar" no persista nada.
+    private final List<ProductoProveedor> vinculosOriginales = new ArrayList<>();
     private final Map<Integer, Producto> productosPorId = new HashMap<>();
 
     public ProveedorEditorDialog(Window owner, String token, Proveedor proveedor) {
@@ -96,14 +99,6 @@ public class ProveedorEditorDialog extends JDialog {
         titulo.setFont(new Font("Segoe UI", Font.PLAIN, 15));
         titulo.setForeground(GalaxTheme.TEXTO_PRINCIPAL);
         head.add(titulo, BorderLayout.WEST);
-        JLabel cerrar = new JLabel("✕");
-        cerrar.setFont(GalaxTheme.FUENTE_BODY);
-        cerrar.setForeground(GalaxTheme.TEXTO_TERCIARIO);
-        cerrar.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        cerrar.addMouseListener(new MouseAdapter() {
-            @Override public void mouseClicked(MouseEvent e) { dispose(); }
-        });
-        head.add(cerrar, BorderLayout.EAST);
         norte.add(head);
         return norte;
     }
@@ -125,6 +120,9 @@ public class ProveedorEditorDialog extends JDialog {
         hintRuc = hint("11 dígitos");
         hintTelefono = hint("9 dígitos");
 
+        // En alta, el RUC lleva un botón "Buscar" que autocompleta la razón social
+        // desde SUNAT (RF-COM-01, opcional). Al editar, el RUC no se cambia.
+        JComponent campoRuc = txtRuc;
         if (proveedor != null) {
             txtRuc.setText(proveedor.getRuc());
             txtRuc.setEditable(false);
@@ -135,6 +133,7 @@ public class ProveedorEditorDialog extends JDialog {
                 ? "Crédito" : "Contado");
         } else {
             txtRuc.getDocument().addDocumentListener(new SimpleDoc(this::validarRucEnVivo));
+            campoRuc = rucConBuscar();
         }
         txtTelefono.getDocument().addDocumentListener(new SimpleDoc(this::validarTelefonoEnVivo));
 
@@ -143,7 +142,7 @@ public class ProveedorEditorDialog extends JDialog {
         cuerpo.add(campoConEtiqueta("Razón social *", txtRazon, null));
         cuerpo.add(espacio(11));
         cuerpo.add(fila(
-            campoConEtiqueta("RUC *", txtRuc, hintRuc),
+            campoConEtiqueta("RUC *", campoRuc, hintRuc),
             campoConEtiqueta("Condición de pago *", togglePago, null), 150));
         cuerpo.add(espacio(13));
 
@@ -209,9 +208,17 @@ public class ProveedorEditorDialog extends JDialog {
         javax.swing.table.DefaultTableCellRenderer der = new javax.swing.table.DefaultTableCellRenderer();
         der.setHorizontalAlignment(SwingConstants.RIGHT);
         tabla.getColumnModel().getColumn(1).setCellRenderer(der);
-        javax.swing.table.DefaultTableCellRenderer cen = new javax.swing.table.DefaultTableCellRenderer();
-        cen.setHorizontalAlignment(SwingConstants.CENTER);
-        cen.setForeground(GalaxTheme.TEXTO_TERCIARIO);
+        // Columna de eliminar: ícono de tacho Feather (igual que el detalle de la OC).
+        javax.swing.table.DefaultTableCellRenderer cen = new javax.swing.table.DefaultTableCellRenderer() {
+            @Override public Component getTableCellRendererComponent(JTable t, Object v,
+                    boolean sel, boolean foc, int row, int col) {
+                super.getTableCellRendererComponent(t, v, sel, foc, row, col);
+                setText("");
+                setIcon(Iconos.gris("trash", 14));
+                setHorizontalAlignment(SwingConstants.CENTER);
+                return this;
+            }
+        };
         tabla.getColumnModel().getColumn(2).setCellRenderer(cen);
         tabla.addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent e) {
@@ -242,33 +249,74 @@ public class ProveedorEditorDialog extends JDialog {
         return p;
     }
 
+    /** Campo RUC + botón "Buscar" que trae la razón social de SUNAT (opcional). */
+    private JComponent rucConBuscar() {
+        JButton btn = GalaxTheme.botonSecundario("Buscar");
+        btn.setIcon(Iconos.gris("search", 14));
+        btn.setIconTextGap(5);
+        btn.setToolTipText("Traer la razón social desde SUNAT");
+        btn.addActionListener(e -> autocompletarRuc(btn));
+        JPanel wrap = new JPanel(new BorderLayout(6, 0));
+        wrap.setOpaque(false);
+        wrap.add(txtRuc, BorderLayout.CENTER);
+        wrap.add(btn, BorderLayout.EAST);
+        return wrap;
+    }
+
+    /** Consulta SUNAT en segundo plano y rellena la razón social. */
+    private void autocompletarRuc(JButton btn) {
+        String ruc = txtRuc.getText().trim();
+        if (!ruc.matches("\\d{11}")) {
+            Componentes.mensaje(hintRuc, "x", "Ingresa un RUC de 11 dígitos.", GalaxTheme.ACCION_PRIMARIA);
+            return;
+        }
+        btn.setEnabled(false);
+        Componentes.mensaje(hintRuc, null, "Consultando SUNAT…", GalaxTheme.TEXTO_SECUNDARIO);
+        new SwingWorker<galax.erp.controlador.ConsultaIdentidadController.Resultado, Void>() {
+            @Override protected galax.erp.controlador.ConsultaIdentidadController.Resultado doInBackground() {
+                return galax.erp.controlador.ConsultaIdentidadController.consultarRuc(token, ruc);
+            }
+            @Override protected void done() {
+                btn.setEnabled(true);
+                try {
+                    var r = get();
+                    if (r.ok) {
+                        txtRazon.setText(r.razonSocial);
+                        String extra = r.estado.isBlank() ? "" : " · " + r.estado;
+                        Componentes.mensaje(hintRuc, "check", "Datos traídos de SUNAT" + extra, GalaxTheme.EXITO);
+                    } else {
+                        Componentes.mensaje(hintRuc, "x", r.mensaje, GalaxTheme.ACCION_PRIMARIA);
+                    }
+                } catch (Exception ex) {
+                    Componentes.mensaje(hintRuc, "x", "No se pudo consultar SUNAT.", GalaxTheme.ACCION_PRIMARIA);
+                }
+            }
+        }.execute();
+    }
+
     // ── Validación en vivo ───────────────────────────────────────────────────
 
     private void validarRucEnVivo() {
         String ruc = txtRuc.getText().trim();
         if (!ruc.matches("^[0-9]{11}$")) {
-            hintRuc.setText("11 dígitos");
-            hintRuc.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
+            Componentes.mensaje(hintRuc, null, "11 dígitos", GalaxTheme.TEXTO_SECUNDARIO);
             return;
         }
         boolean duplicado = proveedor == null && ComprasController.existeProveedorConRuc(token, ruc);
         if (duplicado) {
-            hintRuc.setText("Ya existe un proveedor con ese RUC");
-            hintRuc.setForeground(GalaxTheme.ACCION_PRIMARIA);
+            Componentes.mensaje(hintRuc, "x", "Ya existe un proveedor con ese RUC", GalaxTheme.ACCION_PRIMARIA);
         } else {
-            hintRuc.setText("✓ 11 dígitos · RUC único verificado");
-            hintRuc.setForeground(GalaxTheme.EXITO);
+            Componentes.mensaje(hintRuc, "check", "11 dígitos · RUC único verificado", GalaxTheme.EXITO);
         }
     }
 
     private void validarTelefonoEnVivo() {
         String tel = txtTelefono.getText().trim();
         if (tel.isEmpty() || tel.matches("^[0-9]{9}$")) {
-            hintTelefono.setText(tel.isEmpty() ? "9 dígitos" : "✓ 9 dígitos");
-            hintTelefono.setForeground(tel.isEmpty() ? GalaxTheme.TEXTO_SECUNDARIO : GalaxTheme.EXITO);
+            Componentes.mensaje(hintTelefono, tel.isEmpty() ? null : "check", "9 dígitos",
+                tel.isEmpty() ? GalaxTheme.TEXTO_SECUNDARIO : GalaxTheme.EXITO);
         } else {
-            hintTelefono.setText("Debe tener 9 dígitos");
-            hintTelefono.setForeground(GalaxTheme.ACCION_PRIMARIA);
+            Componentes.mensaje(hintTelefono, "x", "Debe tener 9 dígitos", GalaxTheme.ACCION_PRIMARIA);
         }
     }
 
@@ -296,11 +344,40 @@ public class ProveedorEditorDialog extends JDialog {
             : ComprasController.actualizarProveedor(token, proveedor.getId(), razon, contacto, telefono,
                                                     cond, proveedor.getEstado());
         if (res.fueExitoso()) {
+            // Los cambios de la lista de productos recién se persisten aquí (no al editarla en pantalla).
+            if (proveedor != null) {
+                String err = persistirCambiosProductos();
+                if (err != null) { labelError.setText(err); return; }
+            }
             guardado = true;
             dispose();
         } else {
             labelError.setText(res.getMensaje());
         }
+    }
+
+    /** Aplica en BD las altas/bajas de productos hechas en memoria. Devuelve null si todo salió bien. */
+    private String persistirCambiosProductos() {
+        // Bajas: estaban en el snapshot original y ya no están en la lista actual.
+        for (ProductoProveedor orig : vinculosOriginales) {
+            boolean sigue = vinculos.stream().anyMatch(v -> v.getIdProducto() == orig.getIdProducto());
+            if (!sigue) {
+                ResultadoCompras r = ComprasController.desvincularProductoProveedor(
+                    token, orig.getIdProducto(), proveedor.getId());
+                if (!r.fueExitoso()) return r.getMensaje();
+            }
+        }
+        // Altas o cambios de costo: nuevas, o mismas con costo distinto (vincular hace upsert).
+        for (ProductoProveedor v : vinculos) {
+            ProductoProveedor orig = vinculosOriginales.stream()
+                .filter(o -> o.getIdProducto() == v.getIdProducto()).findFirst().orElse(null);
+            if (orig == null || orig.getPrecioCostoRef().compareTo(v.getPrecioCostoRef()) != 0) {
+                ResultadoCompras r = ComprasController.vincularProductoProveedor(
+                    token, v.getIdProducto(), proveedor.getId(), v.getPrecioCostoRef());
+                if (!r.fueExitoso()) return r.getMensaje();
+            }
+        }
+        return null;
     }
 
     private void cargarProductosDeProveedor() {
@@ -309,15 +386,31 @@ public class ProveedorEditorDialog extends JDialog {
                 productosPorId.put(p.getId(), p);
         vinculos.clear();
         vinculos.addAll(ComprasController.listarProductosDeProveedor(token, proveedor.getId()));
+        // Copia profunda del estado inicial para diferir la persistencia hasta "Guardar".
+        vinculosOriginales.clear();
+        for (ProductoProveedor pp : vinculos) vinculosOriginales.add(copiar(pp));
+        refrescarTablaProductos();
+    }
+
+    /** Reconstruye la tabla desde la lista en memoria (sin tocar la BD). */
+    private void refrescarTablaProductos() {
         modeloProductos.setRowCount(0);
         for (ProductoProveedor pp : vinculos) {
             Producto p = productosPorId.get(pp.getIdProducto());
             modeloProductos.addRow(new Object[]{
                 p != null ? p.getNombre() : "Producto " + pp.getIdProducto(),
                 pp.getPrecioCostoRef().setScale(2, RoundingMode.HALF_UP),
-                "✕"
+                ""
             });
         }
+    }
+
+    private static ProductoProveedor copiar(ProductoProveedor o) {
+        ProductoProveedor c = new ProductoProveedor();
+        c.setIdProducto(o.getIdProducto());
+        c.setIdProveedor(o.getIdProveedor());
+        c.setPrecioCostoRef(o.getPrecioCostoRef());
+        return c;
     }
 
     /** Vincula un producto del catálogo con su costo de referencia (mini diálogo). */
@@ -363,10 +456,17 @@ public class ProveedorEditorDialog extends JDialog {
         Producto sel = (Producto) cbo.getSelectedItem();
         try {
             BigDecimal costo = new BigDecimal(txtCosto.getText().trim());
-            ResultadoCompras res = ComprasController.vincularProductoProveedor(
-                token, sel.getId(), proveedor.getId(), costo);
-            if (res.fueExitoso()) { labelError.setText(" "); cargarProductosDeProveedor(); }
-            else labelError.setText(res.getMensaje());
+            if (costo.signum() < 0) {
+                labelError.setText("El costo de referencia no puede ser negativo."); return;
+            }
+            // Solo en memoria: se persiste al Guardar.
+            ProductoProveedor pp = new ProductoProveedor();
+            pp.setIdProducto(sel.getId());
+            pp.setIdProveedor(proveedor.getId());
+            pp.setPrecioCostoRef(costo);
+            vinculos.add(pp);
+            labelError.setText(" ");
+            refrescarTablaProductos();
         } catch (NumberFormatException ex) {
             labelError.setText("El costo de referencia debe ser un número (ej: 18.50).");
         }
@@ -374,11 +474,10 @@ public class ProveedorEditorDialog extends JDialog {
 
     private void quitarProducto(int fila) {
         if (fila < 0 || fila >= vinculos.size()) return;
-        ProductoProveedor pp = vinculos.get(fila);
-        ResultadoCompras res = ComprasController.desvincularProductoProveedor(
-            token, pp.getIdProducto(), pp.getIdProveedor());
-        if (res.fueExitoso()) { labelError.setText(" "); cargarProductosDeProveedor(); }
-        else labelError.setText(res.getMensaje());
+        // Solo en memoria: si el usuario Cancela, el vínculo sigue en la BD.
+        vinculos.remove(fila);
+        labelError.setText(" ");
+        refrescarTablaProductos();
     }
 
     // ── Helpers de construcción ──────────────────────────────────────────────

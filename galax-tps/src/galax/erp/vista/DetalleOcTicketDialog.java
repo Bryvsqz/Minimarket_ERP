@@ -111,9 +111,7 @@ public class DetalleOcTicketDialog extends JDialog {
         headIzq.add(Componentes.pill(EstadosOc.etiqueta(oc.getEstado()),
             EstadosOc.fg(oc.getEstado()), EstadosOc.bg(oc.getEstado())));
         head.add(headIzq, BorderLayout.WEST);
-        JLabel cerrar = new JLabel("✕");
-        cerrar.setFont(GalaxTheme.FUENTE_BODY);
-        cerrar.setForeground(GalaxTheme.TEXTO_TERCIARIO);
+        JLabel cerrar = new JLabel(galax.util.Iconos.icono("x", 14, GalaxTheme.TEXTO_TERCIARIO));
         cerrar.setCursor(new Cursor(Cursor.HAND_CURSOR));
         cerrar.addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent e) { dispose(); }

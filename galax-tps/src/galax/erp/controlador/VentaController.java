@@ -349,6 +349,9 @@ public class VentaController {
                     nuevo.setIdUsuarioApertura(cajero.getId());
                     turnoDAO.crearConIdGenerado(conn, nuevo);
                     turno = nuevo;
+                    // Abrir turno = marcar entrada (RF-RH-02), espejo de la salida que
+                    // marca cerrarCaja: sin esto la asistencia quedaba solo con salida.
+                    CajaController.marcarEntradaPorTurno(conn, cajero.getId());
                 }
                 venta.setIdTurno(turno.getId());
                 venta.setEstado(Venta.ESTADO_COBRADA);

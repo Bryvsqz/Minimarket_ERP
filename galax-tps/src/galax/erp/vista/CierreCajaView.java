@@ -176,21 +176,18 @@ public class CierreCajaView extends JFrame {
 
     private void ejecutarCierre() {
         if (turnoActivo == null) {
-            labelMensaje.setText("  ✗  No hay un turno abierto para cerrar.");
-            labelMensaje.setForeground(new Color(0xC62828));
+            mostrarError("No hay un turno abierto para cerrar.");
             return;
         }
         String efecStr = campoEfectivo.getText().trim();
         if (efecStr.isEmpty()) {
-            labelMensaje.setText("  ✗  Ingrese el efectivo contado.");
-            labelMensaje.setForeground(new Color(0xC62828));
+            mostrarError("Ingrese el efectivo contado.");
             return;
         }
         BigDecimal efectivo;
         try { efectivo = new BigDecimal(efecStr.replace(",", ".")); }
         catch (NumberFormatException ex) {
-            labelMensaje.setText("  ✗  Monto no válido.");
-            labelMensaje.setForeground(new Color(0xC62828));
+            mostrarError("Monto no válido.");
             return;
         }
         int confirm = JOptionPane.showConfirmDialog(this,
@@ -200,13 +197,15 @@ public class CierreCajaView extends JFrame {
 
         CajaController.ResultadoCaja r = CajaController.cerrarCaja(token, efectivo, areaObservaciones.getText());
         if (r.fueExitoso()) {
-            labelMensaje.setText("  ✓  " + r.getMensaje());
-            labelMensaje.setForeground(new Color(0x2E7D32));
+            galax.erp.vista.componentes.Componentes.mensaje(labelMensaje, "check", r.getMensaje(), new Color(0x2E7D32));
             cargarResumen();
         } else {
-            labelMensaje.setText("  ✗  " + r.getMensaje());
-            labelMensaje.setForeground(new Color(0xC62828));
+            mostrarError(r.getMensaje());
         }
+    }
+
+    private void mostrarError(String msg) {
+        galax.erp.vista.componentes.Componentes.mensaje(labelMensaje, "x", msg, new Color(0xC62828));
     }
 
     private void registrarAtajos() {

@@ -6,7 +6,11 @@ import galax.erp.persistencia.dao.*;
 import galax.erp.seguridad.GestorSesion;
 
 import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -65,30 +69,51 @@ public class CajaController {
         public boolean fueExitoso() { return estado == Estado.EXITO; }
     }
 
-    private static final VentaDAO      ventaDAO  = new VentaDAO();
-    private static final TurnoDAO      turnoDAO  = new TurnoDAO();
-    private static final DevolucionDAO devDAO    = new DevolucionDAO();
+    private static final VentaDAO      ventaDAO      = new VentaDAO();
+    private static final TurnoDAO      turnoDAO      = new TurnoDAO();
+    private static final DevolucionDAO devDAO        = new DevolucionDAO();
+    private static final EmpleadoDAO   empleadoDAO   = new EmpleadoDAO();
+    private static final AsistenciaDAO asistenciaDAO = new AsistenciaDAO();
 
-    // ── Turno activo ────────────────────────────────────────────────────────
+    // ── Asistencia derivada del turno (RF-RH-02) ─────────────────────────────
     /**
-     * Devuelve el turno abierto; si no existe, crea uno con el cajero indicado.
-     * Llamado por VentaController al cobrar (sin token porque se hace dentro
-     * de una transacción ya abierta por el cobro).
+     * Marca la hora de entrada del empleado vinculado a esta cuenta, si existe el vínculo
+     * (RF-RH-02: la asistencia del cajero se deriva de su turno de caja, no se registra a
+     * mano). Si la cuenta no está vinculada a ningún empleado, no hace nada — el admin sigue
+     * pudiendo registrarla manualmente en la pestaña Asistencia.
+     *
+     * Package-visible: la invoca VentaController dentro de la transacción del cobro
+     * que abre el turno. Si el día ya tiene entrada (p. ej. un segundo turno el mismo
+     * día), se conserva la PRIMERA entrada.
      */
-    public static Turno asegurarTurnoActivo(int idUsuario) {
-        try {
-            return BaseDAO.enTransaccion(conn -> {
-                Turno t = turnoDAO.obtenerAbierto(conn);
-                if (t != null) return t;
-                Turno nuevo = new Turno();
-                nuevo.setIdUsuarioApertura(idUsuario);
-                turnoDAO.crearConIdGenerado(conn, nuevo);
-                return nuevo;
-            });
-        } catch (Exception e) {
-            System.err.println("[CajaController] Error al asegurar turno: " + e.getMessage());
-            throw new RuntimeException("No se pudo obtener el turno activo.", e);
-        }
+    static void marcarEntradaPorTurno(Connection conn, int idUsuario) throws SQLException {
+        Empleado emp = empleadoDAO.buscarPorIdUsuario(conn, idUsuario);
+        if (emp == null) return;
+        LocalDate hoy = LocalDate.now();
+        Asistencia existente = asistenciaDAO.buscarPorEmpleadoYFecha(conn, emp.getId(), hoy);
+        Asistencia a = new Asistencia();
+        a.setIdEmpleado(emp.getId());
+        a.setFecha(hoy);
+        a.setHoraEntrada(existente != null && existente.getHoraEntrada() != null
+            ? existente.getHoraEntrada() : LocalTime.now());
+        a.setHoraSalida(existente != null ? existente.getHoraSalida() : null);
+        a.setEstado(existente != null ? existente.getEstado() : Asistencia.PRESENTE);
+        asistenciaDAO.registrar(conn, a);
+    }
+
+    /** Marca la hora de salida del empleado vinculado a esta cuenta (cierre de caja = salida). */
+    private static void marcarSalidaPorTurno(Connection conn, int idUsuario) throws SQLException {
+        Empleado emp = empleadoDAO.buscarPorIdUsuario(conn, idUsuario);
+        if (emp == null) return;
+        LocalDate hoy = LocalDate.now();
+        Asistencia existente = asistenciaDAO.buscarPorEmpleadoYFecha(conn, emp.getId(), hoy);
+        Asistencia a = new Asistencia();
+        a.setIdEmpleado(emp.getId());
+        a.setFecha(hoy);
+        a.setHoraEntrada(existente != null ? existente.getHoraEntrada() : null);
+        a.setHoraSalida(LocalTime.now());
+        a.setEstado(existente != null ? existente.getEstado() : Asistencia.PRESENTE);
+        asistenciaDAO.registrar(conn, a);
     }
 
     // ── Resumen del turno ───────────────────────────────────────────────────
@@ -180,6 +205,9 @@ public class CajaController {
                     ? Turno.ESTADO_CERRADO : Turno.ESTADO_CON_DIFERENCIA);
 
                 turnoDAO.actualizar(conn, turno);
+                // Cerrar turno = marcar salida (RF-RH-02) de quien lo abrió (el cajero cuyo
+                // día se está cerrando), aunque el cierre físico lo confirme otro rol.
+                marcarSalidaPorTurno(conn, turno.getIdUsuarioApertura());
 
                 String msg = Turno.ESTADO_CERRADO.equals(turno.getEstado())
                     ? "Caja cerrada correctamente."

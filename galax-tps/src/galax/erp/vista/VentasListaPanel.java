@@ -2,8 +2,11 @@ package galax.erp.vista;
 
 import galax.erp.controlador.VentasConsultaController;
 import galax.erp.persistencia.dao.VentaDAO.FilaVenta;
+import galax.erp.util.ExportadorErp;
+import galax.erp.util.ExportadorErp.Doc;
 import galax.erp.vista.componentes.Componentes;
 import galax.util.GalaxTheme;
+import galax.util.Iconos;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -89,11 +92,17 @@ public class VentasListaPanel extends JPanel {
         lblTipo.setFont(GalaxTheme.FUENTE_CAPTION);
         lblTipo.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
 
+        JButton btnExportar = GalaxTheme.botonSecundario("Exportar");
+        btnExportar.setIcon(Iconos.gris("exportar", 13));
+        btnExportar.setIconTextGap(6);
+        btnExportar.addActionListener(e -> exportar());
+
         JPanel derecha = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         derecha.setOpaque(false);
         derecha.add(lblTipo);
         derecha.add(comboTipo);
         derecha.add(seg);
+        derecha.add(btnExportar);
         barra.add(derecha, BorderLayout.EAST);
         return barra;
     }
@@ -152,6 +161,38 @@ public class VentasListaPanel extends JPanel {
             + " venta(s) en el rango  ·  las devoluciones y cambios van etiquetados");
     }
 
+    // ── Exportar: tres tablas (Día / Semana / Mes), cada una con todos los tipos ──
+    private void exportar() {
+        String[] cols = {"Comprobante", "Fecha / hora", "Cliente", "Método", "Total", "Tipo", "Cajero"};
+        Doc doc = new Doc("Ventas registradas");
+        agregarTablaRango(doc, "Día",    VentasConsultaController.DIA,    cols);
+        agregarTablaRango(doc, "Semana", VentasConsultaController.SEMANA, cols);
+        agregarTablaRango(doc, "Mes",    VentasConsultaController.MES,    cols);
+        ExportadorErp.exportarDesde(this, "ventas_registradas", doc);
+    }
+
+    private void agregarTablaRango(Doc doc, String etiqueta, String rango, String[] cols) {
+        List<FilaVenta> ventas = VentasConsultaController.listarVentas(token, rango);
+        List<String[]> filas = new ArrayList<>();
+        for (FilaVenta v : ventas)
+            filas.add(new String[]{
+                v.correlativo == null ? "—" : v.correlativo,
+                v.fechaHora.format(F),
+                v.cliente == null ? "—" : v.cliente,
+                metodoBonito(v.metodoPago),
+                Fmt.soles(v.total),
+                tipoBonito(v.tipo),
+                v.cajero});
+        doc.seccion(etiqueta + " (" + ventas.size() + " operación" + (ventas.size() == 1 ? "" : "es") + ")");
+        doc.tabla(cols, filas);
+    }
+
+    private static String tipoBonito(String tipo) {
+        if ("DEVOLUCION".equals(tipo)) return "Devolución";
+        if ("CAMBIO".equals(tipo))     return "Cambio";
+        return "Venta";
+    }
+
     private static boolean coincideTipo(String tipo, String sel) {
         if (sel == null || "Todos".equals(sel)) return true;
         switch (sel) {
@@ -168,38 +209,17 @@ public class VentasListaPanel extends JPanel {
     }
 
     /** Renderer del badge de tipo (Venta / Devolución / Cambio). */
-    private static class TipoRenderer extends JLabel implements javax.swing.table.TableCellRenderer {
-        private Color bg = GalaxTheme.FONDO_PANEL;
-        private Color fondoCelda = GalaxTheme.FONDO_PANEL;
-        TipoRenderer() { setOpaque(false); setBorder(new EmptyBorder(0, 4, 0, 4)); }
+    private static class TipoRenderer implements javax.swing.table.TableCellRenderer {
         @Override public Component getTableCellRendererComponent(JTable t, Object val, boolean sel,
                                                                  boolean foco, int row, int col) {
             String tipo = String.valueOf(val);
-            String texto; Color fg;
+            String texto; Color fg, bg;
             switch (tipo) {
                 case "DEVOLUCION": texto = "Devolución"; fg = new Color(0x9B,0x2C,0x2C); bg = new Color(0xFB,0xED,0xED); break;
                 case "CAMBIO":     texto = "Cambio";     fg = new Color(0x1B,0x6C,0xA8); bg = new Color(0xE8,0xF1,0xF8); break;
                 default:           texto = "Venta";      fg = new Color(0x6C,0x75,0x7D); bg = new Color(0xF1,0xF2,0xF4); break;
             }
-            setText(texto);
-            setFont(new Font("Segoe UI", Font.PLAIN, 11));
-            setForeground(fg);
-            this.fondoCelda = sel ? t.getSelectionBackground() : t.getBackground();
-            return this;
-        }
-        @Override protected void paintComponent(Graphics g) {
-            Graphics2D g2 = (Graphics2D) g.create();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(fondoCelda);
-            g2.fillRect(0, 0, getWidth(), getHeight());
-            FontMetrics fm = g2.getFontMetrics(getFont());
-            int tw = fm.stringWidth(getText()) + 20;
-            int th = fm.getHeight() + 2;
-            int y = (getHeight() - th) / 2;
-            g2.setColor(bg);
-            g2.fillRoundRect(4, y, Math.min(tw, getWidth() - 8), th, th, th);
-            g2.dispose();
-            super.paintComponent(g);
+            return Componentes.celdaPill(t, sel, texto, fg, bg);
         }
     }
 }

@@ -25,13 +25,14 @@ public class FidelizacionPanel extends JPanel {
 
     private JTextField campoPuntosSol;
     private JTextField campoCanje;
+    private JTextField campoCanjeSoles;
     private JTextField campoCanjeMin;
     private JLabel lblPreview;
     private JLabel lblEstado;
 
     public FidelizacionPanel(String token) {
         this.token = token;
-        this.esAdmin = GestorSesion.tieneRol(token, Usuario.ROL_ADMINISTRADOR);
+        this.esAdmin = GestorSesion.tieneCapacidadAdmin(token);
 
         setLayout(new BorderLayout());
         setBackground(GalaxTheme.FONDO_PRINCIPAL);
@@ -73,7 +74,8 @@ public class FidelizacionPanel extends JPanel {
         card.add(seccion("CANJE DE PUNTOS"));
         card.add(Box.createRigidArea(new Dimension(0, 10)));
         campoCanje = campoNumero();
-        card.add(fila(campoCanje, texto("puntos equivalen a"), cajaFija("S/ 1.00"), texto("de descuento.")));
+        campoCanjeSoles = campoNumero();
+        card.add(fila(campoCanje, texto("puntos equivalen a"), texto("S/"), campoCanjeSoles, texto("de descuento.")));
         card.add(Box.createRigidArea(new Dimension(0, 8)));
         campoCanjeMin = campoNumero();
         card.add(fila(texto("Canje mínimo:"), campoCanjeMin, texto("puntos.")));
@@ -126,6 +128,7 @@ public class FidelizacionPanel extends JPanel {
         FidelizacionController.Config cfg = FidelizacionController.obtener(token);
         campoPuntosSol.setText(cfg.puntosPorSol.stripTrailingZeros().toPlainString());
         campoCanje.setText(String.valueOf(cfg.puntosPorSolCanje));
+        campoCanjeSoles.setText(cfg.solesPorCanje.stripTrailingZeros().toPlainString());
         campoCanjeMin.setText(String.valueOf(cfg.canjeMinimo));
         actualizarPreview();
         if (lblEstado != null) { lblEstado.setText(" "); }
@@ -135,12 +138,13 @@ public class FidelizacionPanel extends JPanel {
         try {
             BigDecimal pps = new BigDecimal(campoPuntosSol.getText().trim());
             int canje = Integer.parseInt(campoCanje.getText().trim());
+            BigDecimal canjeSoles = new BigDecimal(campoCanjeSoles.getText().trim());
             int min   = Integer.parseInt(campoCanjeMin.getText().trim());
-            FidelizacionController.Resultado r = FidelizacionController.guardar(token, pps, canje, min);
-            if (r.fueExitoso()) mostrar("✓  " + r.getMensaje(), GalaxTheme.EXITO);
-            else                mostrar("✗  " + r.getMensaje(), GalaxTheme.ACCION_CRITICA);
+            FidelizacionController.Resultado r = FidelizacionController.guardar(token, pps, canje, min, canjeSoles);
+            if (r.fueExitoso()) mostrar(r.getMensaje(), GalaxTheme.EXITO);
+            else                mostrar(r.getMensaje(), GalaxTheme.ACCION_CRITICA);
         } catch (NumberFormatException ex) {
-            mostrar("✗  Revise que los valores sean numéricos.", GalaxTheme.ACCION_CRITICA);
+            mostrar("Revise que los valores sean numéricos.", GalaxTheme.ACCION_CRITICA);
         }
     }
 
@@ -148,8 +152,9 @@ public class FidelizacionPanel extends JPanel {
         try {
             BigDecimal pps = new BigDecimal(campoPuntosSol.getText().trim());
             int canje = Integer.parseInt(campoCanje.getText().trim());
+            double soles = Double.parseDouble(campoCanjeSoles.getText().trim());
             int ptsEjemplo = new BigDecimal("45.00").multiply(pps).intValue();
-            double valeSaldo = canje == 0 ? 0 : 1240.0 / canje;
+            double valeSaldo = canje == 0 ? 0 : 1240.0 / canje * soles;
             lblPreview.setText(String.format(
                 "<html><div style='width:460px;'>Vista previa: una compra de S/ 45.00 otorga "
               + "%d puntos; un saldo de 1,240 puntos vale S/ %.2f.</div></html>", ptsEjemplo, valeSaldo));
@@ -241,7 +246,7 @@ public class FidelizacionPanel extends JPanel {
     }
 
     private void mostrar(String msg, Color color) {
-        lblEstado.setText(msg);
-        lblEstado.setForeground(color);
+        galax.erp.vista.componentes.Componentes.mensaje(lblEstado,
+            color == GalaxTheme.EXITO ? "check" : "x", msg, color);
     }
 }

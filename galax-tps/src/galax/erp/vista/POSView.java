@@ -2,6 +2,8 @@ package galax.erp.vista;
 
 import galax.erp.controlador.CajaController;
 import galax.erp.controlador.ClienteController;
+import galax.erp.controlador.ConsultaIdentidadController;
+import galax.erp.controlador.FacturacionController;
 import galax.erp.controlador.DevolucionController;
 import galax.erp.controlador.FidelizacionController;
 import galax.erp.controlador.PromocionController;
@@ -360,18 +362,40 @@ public class POSView extends JFrame {
         if (rc.fueExitoso()) {
             setClienteActual((Cliente) rc.getDato());
             mostrarMensajeExito("Cliente: " + clienteActual.getNombresApellidos());
-        } else {
-            int op = JOptionPane.showConfirmDialog(this,
-                "DNI no registrado. ¿Registrar al cliente ahora?", "Nuevo cliente", JOptionPane.YES_NO_OPTION);
-            if (op == JOptionPane.YES_OPTION) {
-                String nombre = JOptionPane.showInputDialog(this, "Nombre completo del cliente:");
-                if (nombre != null && !nombre.isBlank()) {
-                    ClienteController.ResultadoCliente rn = ClienteController.crear(token, dni, nombre.trim());
-                    if (rn.fueExitoso()) {
-                        setClienteActual((Cliente) rn.getDato());
-                        mostrarMensajeExito("Cliente registrado y asociado.");
-                    } else mostrarMensajeError(rn.getMensaje());
-                }
+            refrescarTabla();
+            campoEscaneo.requestFocusInWindow();
+            return;
+        }
+        // No registrado: intentar traer el nombre de RENIEC (en segundo plano, sin
+        // congelar la caja) y ofrecer el alta con el nombre ya sugerido.
+        new SwingWorker<ConsultaIdentidadController.Resultado, Void>() {
+            @Override protected ConsultaIdentidadController.Resultado doInBackground() {
+                return ConsultaIdentidadController.consultarDni(token, dni);
+            }
+            @Override protected void done() {
+                String sugerido = "";
+                try {
+                    ConsultaIdentidadController.Resultado r = get();
+                    if (r.ok) sugerido = r.nombreCompleto;
+                } catch (Exception ignore) { /* sin RENIEC: alta manual */ }
+                ofrecerAltaCliente(dni, sugerido);
+            }
+        }.execute();
+    }
+
+    /** Ofrece registrar el cliente del DNI, con el nombre de RENIEC precargado si se obtuvo. */
+    private void ofrecerAltaCliente(String dni, String nombreSugerido) {
+        int op = JOptionPane.showConfirmDialog(this,
+            "DNI no registrado. ¿Registrar al cliente ahora?", "Nuevo cliente", JOptionPane.YES_NO_OPTION);
+        if (op == JOptionPane.YES_OPTION) {
+            String nombre = (String) JOptionPane.showInputDialog(this, "Nombre completo del cliente:",
+                "Nuevo cliente", JOptionPane.PLAIN_MESSAGE, null, null, nombreSugerido);
+            if (nombre != null && !nombre.isBlank()) {
+                ClienteController.ResultadoCliente rn = ClienteController.crear(token, dni, nombre.trim());
+                if (rn.fueExitoso()) {
+                    setClienteActual((Cliente) rn.getDato());
+                    mostrarMensajeExito("Cliente registrado y asociado.");
+                } else mostrarMensajeError(rn.getMensaje());
             }
         }
         refrescarTabla();
@@ -550,6 +574,25 @@ public class POSView extends JFrame {
             : new ComprobanteTicket.Puntos(rc.puntosGanados, rc.puntosCanjeados, rc.descuentoCanje, rc.saldoFinal);
         ComprobanteTicket.mostrar(this, rc.ticket, vendida, cli, copia, pts);
         reiniciarTicket();
+        // Boleta electrónica ante SUNAT (Nubefact o simulación): en segundo plano, para
+        // no congelar la caja. La venta ya está cobrada; si falla, queda reintentable.
+        emitirBoletaElectronica(vendida, copia, cli);
+    }
+
+    /** Emite la boleta electrónica de la venta recién cobrada y avisa en la barra de estado. */
+    private void emitirBoletaElectronica(Venta venta, List<ItemVenta> items, Cliente cli) {
+        new SwingWorker<FacturacionController.Resultado, Void>() {
+            @Override protected FacturacionController.Resultado doInBackground() {
+                return FacturacionController.emitirBoleta(token, venta, items, cli);
+            }
+            @Override protected void done() {
+                try {
+                    FacturacionController.Resultado r = get();
+                    if (r.ok) mostrarMensajeExito(r.mensaje);
+                    else      mostrarMensajeError(r.mensaje);
+                } catch (Exception ignore) { /* la venta ya quedó cobrada */ }
+            }
+        }.execute();
     }
 
     // ── Helpers de UI ───────────────────────────────────────────────────────
@@ -738,13 +781,11 @@ public class POSView extends JFrame {
     }
 
     private void mostrarMensajeExito(String msg) {
-        labelMensaje.setText("  ✓  " + msg);
-        labelMensaje.setForeground(new Color(0x2E7D32));
+        galax.erp.vista.componentes.Componentes.mensaje(labelMensaje, "check", msg, new Color(0x2E7D32));
     }
 
     private void mostrarMensajeError(String msg) {
-        labelMensaje.setText("  ✗  " + msg);
-        labelMensaje.setForeground(new Color(0xC62828));
+        galax.erp.vista.componentes.Componentes.mensaje(labelMensaje, "x", msg, new Color(0xC62828));
     }
 
     private void registrarAtajos() {

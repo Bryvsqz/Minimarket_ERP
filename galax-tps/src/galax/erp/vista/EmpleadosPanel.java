@@ -1,5 +1,6 @@
 package galax.erp.vista;
 
+import galax.erp.controlador.ConsultaIdentidadController;
 import galax.erp.controlador.RrhhController;
 import galax.erp.controlador.RrhhController.ResultadoRRHH;
 import galax.erp.dominio.Empleado;
@@ -45,10 +46,18 @@ public class EmpleadosPanel extends JPanel {
     private JComboBox<String> cboEstado;
     private List<Empleado> lista = List.of();        // maestro completo
     private List<Empleado> listaVisible = List.of(); // 1:1 con las filas de la tabla
+    private JComboBox<CuentaItem> cboCuentaAcceso;    // selector de cuenta (solo admin editando)
+
+    /** Ítem del combo de vinculación de cuenta (id nulo = "Sin cuenta"). */
+    private static class CuentaItem {
+        final Integer id; final String label;
+        CuentaItem(Integer id, String label) { this.id = id; this.label = label; }
+        @Override public String toString() { return label; }
+    }
 
     public EmpleadosPanel(String token) {
         this.token   = token;
-        this.esAdmin = GestorSesion.getUsuario(token).esAdministrador();
+        this.esAdmin = GestorSesion.getUsuario(token).tieneCapacidadAdmin();
 
         setLayout(new BorderLayout(0, 11));
         setBackground(GalaxTheme.FONDO_PRINCIPAL);
@@ -258,7 +267,7 @@ public class EmpleadosPanel extends JPanel {
         cuerpo.setBorder(new EmptyBorder(18, 24, 10, 24));
 
         cuerpo.add(seccion("Datos personales"));
-        cuerpo.add(filaDoble(campoConLabel("DNI *", txtDni),
+        cuerpo.add(filaDoble(campoConLabel("DNI *", dniConBuscar(dlg, txtDni, txtNombres, txtApellidos)),
                              campoConLabel("Estado", segEstado)));
         cuerpo.add(filaDoble(campoConLabel("Nombres *", txtNombres),
                              campoConLabel("Apellidos *", txtApellidos)));
@@ -301,6 +310,10 @@ public class EmpleadosPanel extends JPanel {
                     existente.setRemuneracionBase(rem);
                     existente.setEstado(tgActivo.isSelected()
                         ? Empleado.ESTADO_ACTIVO : Empleado.ESTADO_INACTIVO);
+                    if (cboCuentaAcceso != null) {   // vinculación de cuenta (RF-RH-01 c2)
+                        CuentaItem sel = (CuentaItem) cboCuentaAcceso.getSelectedItem();
+                        existente.setIdUsuario(sel == null ? null : sel.id);
+                    }
                     res = RrhhController.actualizarEmpleado(token, existente);
                 }
                 if (res.fueExitoso()) { dlg.dispose(); cargar(); }
@@ -318,9 +331,35 @@ public class EmpleadosPanel extends JPanel {
         dlg.setVisible(true);
     }
 
-    /** Sección "Cuenta de acceso" en solo lectura: la vinculación 1:0..1 con
-     *  usuario se gestiona desde la pestaña Usuarios (Gestión de usuarios). */
+    /** Sección "Cuenta de acceso". El Administrador edita el vínculo 1:0..1 con un
+     *  usuario (RF-RH-01 c2) al editar un empleado; en el alta se muestra solo la nota
+     *  (aún no existe el id del empleado para asignar la FK). */
     private JComponent panelCuentaAcceso(Empleado existente) {
+        cboCuentaAcceso = null;   // por defecto no hay selector (alta o no-admin)
+        if (esAdmin && existente != null) {
+            JPanel sel = new JPanel(new BorderLayout(0, 4));
+            sel.setBackground(new Color(0xF8, 0xF9, 0xFA));
+            sel.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(new Color(0xE9, 0xEC, 0xEF), 1, true),
+                new EmptyBorder(10, 12, 10, 12)));
+            sel.setAlignmentX(Component.LEFT_ALIGNMENT);
+            sel.setMaximumSize(new Dimension(Integer.MAX_VALUE, 66));
+            JLabel l = new JLabel("Vincular a la cuenta de usuario (dato laboral y de acceso quedan separados):");
+            l.setFont(GalaxTheme.FUENTE_CAPTION);
+            l.setForeground(GalaxTheme.TEXTO_SECUNDARIO);
+            cboCuentaAcceso = new JComboBox<>();
+            cboCuentaAcceso.setFont(GalaxTheme.FUENTE_BODY);
+            cboCuentaAcceso.addItem(new CuentaItem(null, "(Sin cuenta)"));
+            Integer actual = existente.getIdUsuario();
+            for (Usuario u : RrhhController.listarUsuariosVinculables(token, actual))
+                cboCuentaAcceso.addItem(new CuentaItem(u.getId(), u.getUsuario() + " · " + u.getRol()));
+            if (actual != null)
+                for (int i = 0; i < cboCuentaAcceso.getItemCount(); i++)
+                    if (actual.equals(cboCuentaAcceso.getItemAt(i).id)) { cboCuentaAcceso.setSelectedIndex(i); break; }
+            sel.add(l, BorderLayout.NORTH);
+            sel.add(cboCuentaAcceso, BorderLayout.CENTER);
+            return sel;
+        }
         JPanel p = new JPanel(new BorderLayout());
         p.setBackground(new Color(0xF8, 0xF9, 0xFA));
         p.setBorder(BorderFactory.createCompoundBorder(
@@ -385,6 +424,50 @@ public class EmpleadosPanel extends JPanel {
         p.add(Box.createRigidArea(new Dimension(0, 4)));
         p.add(campo);
         return p;
+    }
+
+    /** Campo DNI + botón "Buscar" que autocompleta nombres/apellidos desde RENIEC (opcional). */
+    private JComponent dniConBuscar(JDialog dlg, JTextField txtDni, JTextField txtNombres, JTextField txtApellidos) {
+        JButton btn = GalaxTheme.botonSecundario("Buscar");
+        btn.setIcon(Iconos.gris("search", 14));
+        btn.setIconTextGap(5);
+        btn.setToolTipText("Traer nombres y apellidos desde RENIEC");
+        btn.addActionListener(e -> {
+            String dni = txtDni.getText().trim();
+            if (!dni.matches("\\d{8}")) {
+                JOptionPane.showMessageDialog(dlg, "Ingresa un DNI de 8 dígitos.", "DNI",
+                    JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            btn.setEnabled(false);
+            new SwingWorker<ConsultaIdentidadController.Resultado, Void>() {
+                @Override protected ConsultaIdentidadController.Resultado doInBackground() {
+                    return ConsultaIdentidadController.consultarDni(token, dni);
+                }
+                @Override protected void done() {
+                    btn.setEnabled(true);
+                    try {
+                        ConsultaIdentidadController.Resultado r = get();
+                        if (r.ok) {
+                            if (!r.nombres.isBlank())   txtNombres.setText(r.nombres);
+                            if (!r.apellidos.isBlank()) txtApellidos.setText(r.apellidos);
+                            if (r.nombres.isBlank() && !r.nombreCompleto.isBlank())
+                                txtNombres.setText(r.nombreCompleto);
+                        } else {
+                            JOptionPane.showMessageDialog(dlg, r.mensaje, "RENIEC", JOptionPane.INFORMATION_MESSAGE);
+                        }
+                    } catch (Exception ex) {
+                        JOptionPane.showMessageDialog(dlg, "No se pudo consultar RENIEC.", "RENIEC",
+                            JOptionPane.WARNING_MESSAGE);
+                    }
+                }
+            }.execute();
+        });
+        JPanel wrap = new JPanel(new BorderLayout(6, 0));
+        wrap.setOpaque(false);
+        wrap.add(txtDni, BorderLayout.CENTER);
+        wrap.add(btn, BorderLayout.EAST);
+        return wrap;
     }
 
     private JComponent filaDoble(JComponent a, JComponent b) {
