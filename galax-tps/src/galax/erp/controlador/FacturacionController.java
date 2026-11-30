@@ -129,6 +129,18 @@ public class FacturacionController {
         } catch (Exception e) { return null; }
     }
 
+    /**
+     * Comprobantes emitidos en un período 'YYYY-MM' (recientes primero) para la
+     * pestaña de consulta de Finanzas. Solo lectura; si la sesión no es válida o
+     * falla la BD, devuelve lista vacía (la vista queda sin filas, no revienta).
+     */
+    public static List<ComprobanteElectronico> listarPorPeriodo(String token, String periodo) {
+        if (!GestorSesion.esValido(token)) return List.of();
+        try {
+            return BaseDAO.enTransaccion(conn -> compDAO.listarPorPeriodo(conn, periodo));
+        } catch (Exception e) { return List.of(); }
+    }
+
     // ── Emisión real (Nubefact) ──────────────────────────────────────────────
 
     private static void emitirReal(ComprobanteElectronico comp, Venta venta, List<ItemVenta> items,

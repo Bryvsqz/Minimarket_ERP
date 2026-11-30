@@ -18,16 +18,17 @@ import java.util.function.Supplier;
  * debajo, la pantalla activa en la MISMA ventana (CardLayout).
  *
  * Pestañas: Resumen · Estado de resultados · Gastos · Flujo de caja · Presupuesto
- * · Libros · Fiscal (RF-FIN-01..04 + el dashboard + los reportes derivados de
- * nota). El presupuesto lo define el Gerente; los gastos se registran por diálogo
- * modal. Libros y Fiscal son contabilidad DERIVADA (sin doble partida).
+ * · Libros · Fiscal · Comprobantes (RF-FIN-01..04 + el dashboard + los reportes
+ * derivados de nota). El presupuesto lo define el Gerente; los gastos se registran
+ * por diálogo modal. Libros y Fiscal son contabilidad DERIVADA (sin doble partida).
+ * Comprobantes consulta las boletas electrónicas emitidas por el POS.
  */
 public class FinanzasModuloView extends JPanel {
 
     private static final String[] NOMBRES = {"Resumen", "Estado de resultados", "Gastos",
-                                             "Flujo de caja", "Presupuesto", "Libros", "Fiscal"};
+                                             "Flujo de caja", "Presupuesto", "Libros", "Fiscal", "Comprobantes"};
     private static final String[] CLAVES  = {"resumen", "resultados", "gastos",
-                                             "flujo", "presupuesto", "libros", "fiscal"};
+                                             "flujo", "presupuesto", "libros", "fiscal", "comprobantes"};
 
     private final JPanel contenido = new JPanel(new CardLayout());
     private JLabel breadcrumbResto;
@@ -51,6 +52,7 @@ public class FinanzasModuloView extends JPanel {
         contenido.add(envolver(() -> new PresupuestoPanel(token)),       CLAVES[4]);
         contenido.add(envolver(() -> new LibrosContablesPanel(token)),   CLAVES[5]);
         contenido.add(envolver(() -> new FiscalPanel(token)),            CLAVES[6]);
+        contenido.add(envolver(() -> new ComprobantesPanel(token)),      CLAVES[7]);
         add(contenido, BorderLayout.CENTER);
 
         mostrar(0);

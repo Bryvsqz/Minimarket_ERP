@@ -4,6 +4,8 @@ import galax.erp.dominio.ComprobanteElectronico;
 import galax.erp.persistencia.BaseDAO;
 
 import java.sql.*;
+import java.util.ArrayList;
+import java.util.List;
 
 /** ComprobanteElectronicoDAO — acceso a la tabla 'comprobante_electronico' (facturación electrónica). */
 public class ComprobanteElectronicoDAO extends BaseDAO {
@@ -65,6 +67,25 @@ public class ComprobanteElectronicoDAO extends BaseDAO {
                 return rs.next() ? mapear(rs) : null;
             }
         }
+    }
+
+    /**
+     * Lista los comprobantes emitidos en un período contable 'YYYY-MM', recientes
+     * primero. Filtra por el mes de fecha_emision; alimenta la pestaña de consulta
+     * de Finanzas. Solo lectura (no participa de la transacción de emisión).
+     */
+    public List<ComprobanteElectronico> listarPorPeriodo(Connection conn, String periodo) throws SQLException {
+        String sql = "SELECT " + COLS + " FROM comprobante_electronico " +
+                     "WHERE to_char(fecha_emision, 'YYYY-MM') = ? " +
+                     "ORDER BY fecha_emision DESC, id_comprobante DESC";
+        List<ComprobanteElectronico> lista = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, periodo);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) lista.add(mapear(rs));
+            }
+        }
+        return lista;
     }
 
     /**
