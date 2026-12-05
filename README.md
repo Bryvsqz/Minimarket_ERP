@@ -51,9 +51,3 @@ java -cp "galax-tps/out;galax-tps/lib/*" galax.Main
 ```
 
 En una instalación nueva con los datos de demo incluidos, usa `cajero01` / `cajero01` para entrar al punto de venta o `admin` / `admin1234` para explorar los módulos. Puedes registrar una venta en efectivo y buscar la boleta `SIMULADO` en **Finanzas → Comprobantes**. No se necesita una cuenta de facturación externa para la demo local.
-
-## Próximos pasos
-
-1. Automatizar las pruebas de cobro y recepción parcial para comprobar que venta, lotes, stock y cuentas por pagar se actualicen sin dejar registros a medias.
-2. Separar la demo de cualquier importación y usar datos íntegramente ficticios que se puedan reiniciar sin tocar la base de trabajo.
-3. Incorporar un flujo de recuperación de comprobantes fallidos, con estados visibles y reintento controlado, sin duplicar ventas ni numeración.
