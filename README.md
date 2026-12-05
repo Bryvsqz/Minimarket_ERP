@@ -1,38 +1,58 @@
 # Minimarket_ERP
 
-Aplicación de escritorio para gestionar un minimarket. El proyecto, desarrollado para el curso de Sistemas Empresariales, amplía un punto de venta existente para que caja, inventario, compras, finanzas y recursos humanos trabajen sobre la misma base de datos.
+## ¿Qué problema resuelve?
 
-## Qué se construyó
+En un minimarket, una venta, una recepción de mercadería y un gasto afectan a más de un área. Si caja, inventario y compras llevan registros separados, cuesta saber qué se vendió, cuánto stock queda y qué pagos están pendientes. El proyecto amplía un sistema de ventas (TPS) a un ERP de escritorio que comparte la misma base de datos entre cinco módulos.
 
-| Área | Funcionalidades |
-| --- | --- |
-| **Ventas y clientes** | Punto de venta, turnos de caja, devoluciones, promociones y fidelización. |
-| **Inventario** | Registro de lotes, control de vencimientos, bajas, valorización y sugerencias de reposición. |
-| **Compras** | Proveedores, órdenes con aprobación, recepción de mercadería y cuentas por pagar. |
-| **Finanzas** | Gastos, flujo de caja, presupuesto y reportes derivados de las operaciones. |
-| **Recursos humanos** | Registro de empleados, asistencia, planilla y evaluación de desempeño. |
+## ¿Qué hace?
 
-El cajero entra directamente al punto de venta. Administración y gerencia tienen una interfaz de supervisión con acceso a los módulos según el rol.
+- **Ventas y clientes:** registra cobros y devoluciones, gestiona turnos de caja, promociones y puntos de fidelización.
+- **Inventario:** controla existencias por lote, vencimientos, bajas y sugerencias de reposición. Al vender perecibles, prioriza el lote que vence primero (FEFO).
+- **Compras:** registra proveedores, órdenes y recepciones parciales, con cuentas por pagar cuando corresponde.
+- **Finanzas:** reúne gastos, flujo de caja, presupuestos y comprobantes. La venta queda registrada antes de procesar la boleta electrónica; la demostración de abajo usa comprobantes simulados.
+- **Recursos humanos:** registra empleados, asistencia, planilla y evaluaciones.
 
-## Cómo se construyó
+## ¿Cuál fue mi participación?
 
-- **Java 17 y Swing, con MVC.** Las vistas están en `galax.erp.vista`, la lógica de los flujos en `galax.erp.controlador` y las entidades de negocio en `galax.erp.dominio`. Las vistas del punto de venta y de administración comparten el mismo modelo.
-- **JDBC y PostgreSQL.** Los DAO encapsulan el acceso a datos. Operaciones como el cobro y la recepción de mercadería agrupan cambios de varias tablas en una transacción. Se usa `BigDecimal` en Java y valores decimales en SQL para los importes.
-- **Stock y caja integrados.** El punto de venta prioriza los lotes con vencimiento más cercano (FEFO). La recepción incorpora los lotes al inventario; el cobro registra la venta y actualiza el stock.
-- **Comprobantes e informes.** Los reportes se exportan a PDF (OpenPDF) y Excel (Apache POI). La emisión de comprobantes se separa del cobro: primero se registra la venta, luego se procesa el comprobante, de modo que un fallo del proveedor no deshace el cobro. El entorno local usa simulación por defecto; la consulta de identidad y la emisión con Nubefact son integraciones opcionales.
+Fue el proyecto final de **Sistemas Empresariales** y lo desarrollamos en equipo. Fui el coordinador: organicé el reparto de tareas, delegué actividades y revisé el trabajo integrado. En la revisión final probé y corregí el trabajo entregado por el equipo.
 
-Los libros de ventas y compras y los indicadores fiscales son reportes de gestión derivados de las operaciones registradas. El proyecto no implementa contabilidad de partida doble ni genera declaraciones oficiales.
+## ¿Con qué se construyó?
 
-## Demo local
+**Java 17 y Swing** para la aplicación de escritorio, **PostgreSQL y JDBC** para los datos, y **Docker Compose** para levantar la base local. El código separa vistas, controladores y acceso a datos mediante MVC y DAO. El cobro y la recepción agrupan cambios relacionados en transacciones; los montos se trabajan con `BigDecimal`.
 
-Requisitos: **JDK 17 o posterior**, **Docker Compose** y un entorno de escritorio. Desde la raíz del repositorio, en PowerShell:
+Usé asistentes de IA como apoyo para definir requisitos, diseñar diagramas e interfaces e implementar partes del sistema. El trabajo incluyó precisar lo que necesitábamos, revisar las propuestas y probar el resultado. El [`CLAUDE.md`](CLAUDE.md) original conserva contexto histórico del desarrollo; las instrucciones vigentes de arranque están abajo.
+
+## ¿Cómo se ve?
+
+Capturas de la aplicación en un entorno aislado, con productos, usuarios y operaciones de demostración ficticios.
+
+**Punto de venta:** ticket con tres productos antes de cobrar.
+
+![Punto de venta con tres productos y total de la compra](docs/capturas/punto-de-venta.png)
+
+<details>
+<summary>Ver inventario y comprobantes</summary>
+
+**Inventario:** stock por lote con fechas de vencimiento.
+
+![Inventario con lotes y fechas de vencimiento](docs/capturas/inventario-lotes.png)
+
+**Comprobantes:** en la captura se usó el modo de simulación; la boleta de esa venta aparece en Finanzas.
+
+![Vista de comprobantes con la boleta simulada de la venta de demostración](docs/capturas/comprobantes.png)
+
+</details>
+
+## ¿Cómo se prueba?
+
+No hay una demo en línea. Para ejecutarlo localmente en Windows, necesitas **JDK 17 o posterior**, Docker Desktop con **Docker Compose** y acceso al repositorio. Desde la raíz del proyecto en PowerShell:
 
 ```powershell
 docker compose up -d
 docker compose ps
 ```
 
-Cuando PostgreSQL figure como `healthy`, compila y abre la aplicación:
+Cuando el servicio `db` figure como `healthy`, compila y abre la aplicación desde la misma carpeta:
 
 ```powershell
 $fuentes = Get-ChildItem galax-tps/src -Recurse -Filter *.java -File | ForEach-Object { Resolve-Path -Relative $_.FullName }
@@ -40,16 +60,14 @@ javac -encoding UTF-8 -cp "galax-tps/lib/*" -d galax-tps/out @fuentes
 java -cp "galax-tps/out;galax-tps/lib/*" galax.Main
 ```
 
-Un volumen nuevo se inicializa con el esquema y los datos de demostración. Para probar el punto de venta, usa la cuenta local `cajero01` (contraseña `cajero01`); para explorar los módulos de administración, `admin` (contraseña `admin1234`). Estas cuentas son solo para la demo. PostgreSQL queda disponible en el puerto local `5433`. No necesitas un IDE ni credenciales de servicios externos.
+En una instalación nueva con los datos de demo incluidos, usa `cajero01` / `cajero01` para entrar al punto de venta o `admin` / `admin1234` para explorar los módulos. Las cuentas son solo para la demo local. Puedes registrar una venta en efectivo y luego buscar la boleta `SIMULADO` en **Finanzas → Comprobantes**. No necesitas una cuenta de facturación externa.
 
-## Código y datos
+## ¿En qué estado está?
 
-- [`galax-tps/src/`](galax-tps/src/): código Java, con `galax.Main` como punto de entrada.
-- [`galax-tps/lib/`](galax-tps/lib/): dependencias Java incluidas para compilar.
-- [`sql/esquema.sql`](sql/esquema.sql): definición ejecutable del modelo de datos.
-- [`sql/datos.sql`](sql/datos.sql): datos de demostración cargados en el primer arranque.
-- [`docker-compose.yml`](docker-compose.yml): entorno local de PostgreSQL.
+**Proyecto académico con demo local.** Integra los cinco módulos en una aplicación de escritorio; no es un servicio desplegado ni un sistema de facturación activo en producción.
 
-## Contexto de desarrollo
+## ¿Qué mejoraría?
 
-[`CLAUDE.md`](CLAUDE.md) conserva el contexto original de trabajo: la evolución del TPS al ERP, las decisiones de arquitectura y la forma de organizar el desarrollo. Es una referencia histórica; las instrucciones vigentes para ejecutar el proyecto están en este README.
+1. Añadir pruebas automáticas para verificar que un cobro actualice venta y stock, y que una recepción parcial actualice lotes y la cuenta por pagar sin dejar registros a medias.
+2. Separar los datos de demostración de cualquier importación y usar un conjunto íntegramente ficticio que pueda reiniciarse sin tocar la base de trabajo.
+3. Incorporar un flujo de recuperación de comprobantes fallidos, con estados visibles y reintento controlado, sin duplicar la venta ni la numeración.
