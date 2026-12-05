@@ -1,3 +1,6 @@
+# Conserva el proyecto y volumen de Docker tras renombrar la carpeta.
+name: galax_tps
+
 # =====================================================================
 #  ERP Galax — Postgres en Docker (entorno de desarrollo local)
 #  Levantar:   docker compose up -d
