@@ -1,4 +1,4 @@
-# ERP Galax
+# Minimarket_ERP
 
 Aplicación de escritorio para gestionar un minimarket. El proyecto, desarrollado para el curso de Sistemas Empresariales, amplía un punto de venta existente para que caja, inventario, compras, finanzas y recursos humanos trabajen sobre la misma base de datos.
 
@@ -49,3 +49,7 @@ Un volumen nuevo se inicializa con el esquema y los datos de demostración. Para
 - [`sql/esquema.sql`](sql/esquema.sql): definición ejecutable del modelo de datos.
 - [`sql/datos.sql`](sql/datos.sql): datos de demostración cargados en el primer arranque.
 - [`docker-compose.yml`](docker-compose.yml): entorno local de PostgreSQL.
+
+## Contexto de desarrollo
+
+[`CLAUDE.md`](CLAUDE.md) conserva el contexto original de trabajo: la evolución del TPS al ERP, las decisiones de arquitectura y la forma de organizar el desarrollo. Es una referencia histórica; las instrucciones vigentes para ejecutar el proyecto están en este README.
